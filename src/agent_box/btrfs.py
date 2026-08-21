@@ -144,24 +144,6 @@ def delete_tree(path: Path) -> None:
         raise AgentBoxError(f"could not remove {path}: {exc.strerror}") from exc
 
 
-def exclusive_bytes(path: Path) -> int | None:
-    """What this subvolume costs *beyond* what it shares with its origin.
-
-    Unprivileged, unlike qgroups. Returns None if btrfs declines to answer.
-    """
-    proc = _run(["btrfs", "filesystem", "du", "-s", "--raw", str(path)], check=False)
-    if proc.returncode != 0:
-        return None
-    lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
-    if len(lines) < 2:
-        return None
-    parts = lines[1].split()
-    try:
-        return int(parts[1])
-    except (IndexError, ValueError):
-        return None
-
-
 def unprivileged_delete_available(path: Path) -> bool:
     """Whether the mount allows the O(1) `btrfs subvolume delete` path."""
     proc = subprocess.run(["findmnt", "-T", str(path), "-o", "OPTIONS", "-n"],

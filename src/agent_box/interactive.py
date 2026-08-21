@@ -17,13 +17,20 @@ from prompt_toolkit.output.defaults import create_output
 from agent_box import ui
 from agent_box.errors import AgentBoxError
 
+#: Prompt chrome. A bright teal rather than the dark one this started with: the
+#: same hue at a weight that survives a dark terminal, where the original read as a
+#: smudge. `answer` is deliberately uncoloured — questionary lexes the *live text
+#: input* with it, so whatever is set here is the colour you type your box name in,
+#: and the most readable thing to type in is the terminal's own foreground.
+ACCENT = "#2DD4BF"
+
 STYLE = questionary.Style([
-    ("qmark", "fg:#0F6F63 bold"),
+    ("qmark", f"fg:{ACCENT} bold"),
     ("question", "bold"),
-    ("answer", "fg:#0F6F63 bold"),
-    ("pointer", "fg:#0F6F63 bold"),
-    ("highlighted", "fg:#0F6F63 bold"),
-    ("selected", "fg:#0F6F63"),
+    ("answer", "bold"),
+    ("pointer", f"fg:{ACCENT} bold"),
+    ("highlighted", f"fg:{ACCENT} bold"),
+    ("selected", f"fg:{ACCENT}"),
 ])
 
 
@@ -63,10 +70,16 @@ def text(message: str, default: str = "", validate=None) -> str | None:
 
 
 def confirm(message: str, default: bool = False) -> bool:
+    """A y/n question that is not answered by a single keystroke.
+
+    `auto_enter` off: y or n selects, Enter commits. Every confirmation in agent_box
+    guards something — an archive, a delete, a sync — and a stray keypress landing on
+    one of those is not a mistake the tool should make easy to make.
+    """
     if not interactive_possible():
         return default
     answer = questionary.confirm(message, default=default, style=STYLE, qmark="?",
-                                 output=_output()).ask()
+                                 auto_enter=False, output=_output()).ask()
     return bool(answer)
 
 

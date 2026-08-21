@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_box import btrfs, config, gitinfo, locks, memory, meta, reaper, registry, sandbox
+from agent_box import btrfs, config, locks, memory, meta, reaper, registry, sandbox
 from agent_box.errors import AgentBoxError, SessionLive
 
 @dataclass
@@ -103,6 +103,15 @@ def resume_argv(name: str) -> tuple[list[str], dict[str, str], Path]:
         meta.update(config.box_state_dir(name) / "meta.toml", meta.BOX_DEFAULTS,
                     session_id=session_id)
 
+    # Before the session can ask. A box is a directory Claude Code has never seen, so
+    # without this every single one opens on the trust dialog. Done here rather than in
+    # create() so boxes that predate the seeding get it on their next resume too.
+    sandbox.trust_box(name)
+
+    # Likewise before launch, and for the same reason it is not done at create time:
+    # the host's ssh config can change under a box that already exists (§2.4).
+    sandbox.write_ssh_config()
+
     inner = sandbox.claude_argv(name, session_id)
     argv = sandbox.bwrap_argv(name, inner)
     return argv, sandbox.box_env(name), box.path
@@ -131,10 +140,6 @@ def take_session_lock(name: str):
             hint="boxes are the parallelism — make another box instead",
         )
     return handle
-
-
-def repo_statuses(box: Box) -> list[gitinfo.RepoStatus]:
-    return [gitinfo.status(repo) for repo in gitinfo.top_level_repos(box.path)]
 
 
 def close(name: str) -> Box:

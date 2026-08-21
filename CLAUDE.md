@@ -15,7 +15,7 @@ ab new [name] [--golden G] [--no-sync] [--no-launch]
 ab resume <name>          ab cd [name]           ab edit [name]
 ab path <name>            ab close [name]        ab restore [name]
 ab delete <name>… [-y]
-ab ls [--json] [--long]   ab sync [golden]        # bare `ab` is `ab ls`
+ab ls [--json]            ab sync [golden]        # bare `ab` is `ab ls`
 ab gold new [name] [--add PATH|URL]…
 ab gold modify <name> [--add …] [--rm …]
 ab gold ls | path <name> | rm <name> | rename <old> <new>
@@ -94,6 +94,26 @@ box name this way.
   `--allow-dangerously-skip-permissions` (bypass merely *available*). It lives in the
   argv because `execvpe` runs the binary and never sees a `claude` shell alias. Deny
   rules still apply under bypass, so the policy layer survives it.
+- The **workspace trust dialog is keyed on the absolute directory**, so every box gets
+  it once — which is every box, forever. `resume` pre-answers it by writing
+  `projects[<dir>].hasTrustDialogAccepted` into Claude Code's global config
+  (`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json` — *beside* the config
+  directory, not inside it). That file is Claude Code's and holds its credentials:
+  write it only under its own lock, which is `proper-lockfile` — the lock **is** a
+  directory named `<file>.lock`, so `mkdir` is the whole mutex — and let every failure
+  be a no-op. Claude Code re-reads under that lock before saving, so the key survives a
+  concurrent session.
+
+**The user namespace maps only your uid, so root-owned files read as `nobody`.** That
+breaks ssh outright: OpenSSH perm-checks every `Include` target (the system config
+itself is *not* checked, which is why the error always names a file under
+`ssh_config.d/`) and refuses one it cannot attribute to root or to you — fatally, exit
+255, before authentication. `git push`/`fetch` over SSH died in every box until
+`write_ssh_config()` started flattening the host's `/etc/ssh/ssh_config` — includes
+inlined **at the position they stood**, since Fedora pulls the crypto policy in from
+inside a `Match final all` — into a user-owned `state/ssh_config` that `bwrap_argv`
+binds over the original. Nothing fixes this from the caller's side: `-F` replaces only
+the *user* config, and a bind mount keeps the source inode's uid.
 
 **zsh expands aliases when a function is parsed**, so the rc block evals `shell-init`
 with `no_aliases` set, and the function prefixes `builtin cd` / `command agent_box`. A
@@ -102,9 +122,16 @@ user's `alias cd=...` silently ate the path before this.
 **git:** `rev-parse HEAD` fails on a branch with no commits, so it cannot be used to
 detect a repo — use `--is-inside-work-tree` and `symbolic-ref --short HEAD`.
 
-**Caches are accelerators, never sources of truth.** `ls` caches size and git status
-with both an mtime check *and* a TTL, because a box's root mtime does not change when a
-file deep inside it does.
+**`ls` computes nothing synchronously except liveness.** Neither size nor git status is
+a column, and there is no cache behind the view — the size cache, its TTL, its
+`cache.toml` and the `--long` flag that bypassed them were all deleted with the column.
+Adding a measured value back means bringing that whole apparatus with it; the reason it
+went is that nobody acted on the number. Liveness is the one live probe and it is a
+non-blocking `flock` per box.
+
+**Prompts:** `interactive.confirm` passes `auto_enter=False` — a y/n selects, Enter
+commits. Every confirmation here guards something and sits directly under output the
+user is still reading.
 
 ## Development
 

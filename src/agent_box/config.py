@@ -26,14 +26,6 @@ STALE_AFTER_DAYS = 14
 #: How long between housekeeping prompts, regardless of how often ab runs.
 HOUSEKEEPING_COOLDOWN_HOURS = 24
 
-#: How long `ls` trusts a cached size.
-#:
-#: mtime alone cannot invalidate it: a box's root mtime does not change when a file
-#: deep inside it does, so a wrong value would persist forever. The TTL keeps the
-#: cache an accelerator rather than a source of truth.
-SIZE_CACHE_TTL_SECONDS = 600        # btrfs filesystem du is ~71ms per 10k files
-
-
 _override: Path | None = None
 
 
@@ -122,8 +114,33 @@ def editor_script() -> Path:
     return CONFIG_DIR / "editor"
 
 
+def ssh_config_file() -> Path:
+    """The flattened ssh_config bound over /etc/ssh/ssh_config inside a box (§2.4).
+
+    One per store, not per box: it is a property of the host's ssh installation, and
+    every box would generate the same bytes.
+    """
+    return state_dir() / "ssh_config"
+
+
 def claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+
+
+def claude_config_file() -> Path:
+    """Claude Code's global config file — where per-directory trust is recorded.
+
+    Resolved exactly the way Claude Code resolves it, because a guess here writes
+    a real key into the wrong file: a `.config.json` inside the config directory
+    wins if it exists, otherwise `.claude.json` under $CLAUDE_CONFIG_DIR, or under
+    $HOME when that is unset. Note the fallback is $HOME and not `~/.claude` —
+    the config file sits *beside* the config directory, not inside it.
+    """
+    packaged = claude_home() / ".config.json"
+    if packaged.exists():
+        return packaged
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(base) if base else Path.home()) / ".claude.json"
 
 
 def golden_memory_dir(name: str) -> Path:

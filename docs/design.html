@@ -203,7 +203,7 @@ and what is deferred</span></a></li>
   <p class="tagline">Parallel, isolated agentic workspaces backed by btrfs snapshots.</p>
   <div class="mast-meta">
     <span class="chip">branch <b>&nbsp;design/initial</b></span>
-    <span class="chip yes">36 facts measured, not assumed</span>
+    <span class="chip yes">37 facts measured, not assumed</span>
     <span class="chip">generated from DESIGN.md</span>
   </div>
 </header>
@@ -628,6 +628,24 @@ mid-session</strong>?</td>
 turns had no effect, and the same file blocked the read immediately in a
 fresh session. Settings bind at launch.</td>
 </tr>
+<tr>
+<td>Is the workspace <strong>trust dialog</strong> per directory?</td>
+<td><span class="v yes">✓</span> <strong>Yes</strong>, and that is once per box forever. It is
+recorded as <code>projects["&lt;dir&gt;"].hasTrustDialogAccepted</code>
+in the global config (<code>$CLAUDE_CONFIG_DIR/.claude.json</code>, else
+<code>~/.claude.json</code>), keyed on the absolute working directory —
+so every snapshot is a directory Claude Code has never seen, and every
+box opens on the dialog. Claude Code names that key itself, in the
+message it prints for an untrusted workspace.</td>
+</tr>
+<tr>
+<td>Is that config safe to write from outside Claude Code?</td>
+<td><span class="v open">!</span> <strong>Under its lock.</strong> It is
+<code>proper-lockfile</code>, whose lock <em>is</em> a directory named
+<code>&lt;file&gt;.lock</code> — <code>mkdir</code> is the whole mutex.
+Claude Code re-reads the file under that lock before writing, so a key
+added there survives a concurrent session's save.</td>
+</tr>
 </tbody>
 </table></div>
 <div class="call key"><p class="t">The finding that shaped the architecture.</p><p>Claude
@@ -665,6 +683,62 @@ is strictly better than protecting them with a deny rule.</p>
 <div class="call key"><p class="t">Absent, not denied.</p><p>That is the whole difference,
 and absent is the one that holds.</p>
 </div>
+<h4 id="the-user-namespace-breaks-ssh-and-therefore-git">The user
+namespace breaks ssh, and therefore git</h4>
+<p>Measured, and it cost a push before it was understood.
+<code>--dev-bind / /</code> builds a user namespace that maps exactly
+one uid: yours. <strong>Every other host uid, root included, falls
+through to the overflow uid</strong>, so root-owned files read as
+<code>nobody(65534)</code> from inside a box:</p>
+<pre><code>$ stat -c &#39;%n owner=%U(%u)&#39; /etc/ssh/ssh_config.d/50-redhat.conf
+/etc/ssh/ssh_config.d/50-redhat.conf owner=nobody(65534)</code></pre>
+<p>OpenSSH refuses a config file it cannot attribute to root or to the
+invoking user, and this is not a warning:</p>
+<pre><code>$ ssh -G github.com ; echo $?
+Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf
+255</code></pre>
+<p>No network is involved — ssh dies parsing its configuration, long
+before authentication. Keys and the agent socket are present and
+irrelevant. So <strong><code>git fetch</code> and <code>git push</code>
+over SSH failed in every box</strong>, which for a tool whose whole
+purpose is parallel development is not a rough edge.</p>
+<p>Three facts decide the fix:</p>
+<ol type="1">
+<li><strong>The system config itself is not perm-checked, but its
+includes are.</strong> <code>/etc/ssh/ssh_config</code> is read with no
+flags; <code>oInclude</code> then re-enters the reader with
+<code>SSHCONF_CHECKPERM</code> forced on. That is why the error always
+names a file under <code>ssh_config.d/</code> and never
+<code>ssh_config</code>.</li>
+<li><strong>The system config is read unconditionally.</strong>
+<code>-F</code> replaces the <em>user</em> config only, and there is no
+flag that skips the system one. Nothing can be fixed from the caller's
+side — not <code>GIT_SSH_COMMAND</code>, not <code>-o</code>.</li>
+<li><strong>A bind mount preserves the source inode's uid</strong>, so
+binding the host's files somewhere else changes nothing. The copy has to
+be ours.</li>
+</ol>
+<p>Hence: agent_box generates <code>state/ssh_config</code> — the host's
+<code>/etc/ssh/ssh_config</code> with every <code>Include</code>
+<strong>flattened inline</strong>, owned by the user — and binds it
+read-only over <code>/etc/ssh/ssh_config</code> inside the
+namespace.</p>
+<p>Flattened rather than mirrored file-by-file because an include
+inherits its position: Fedora's <code>50-redhat.conf</code> pulls the
+system crypto policy in from <em>inside</em> a
+<code>Match final all</code> block, and content bound anywhere else
+would apply unconditionally instead. Verified inside a real box —
+<code>ssh -G github.com</code> exits 0 with the crypto policy's
+<code>Ciphers</code> and <code>KexAlgorithms</code> intact and
+<code>GSSAPIAuthentication yes</code> still scoped to its
+<code>Match</code>, and <code>git ls-remote git@github.com:…</code>
+returns refs.</p>
+<p>It is regenerated on every launch, not cached against mtimes: it is
+two small reads, and a package update that rewrites the host's ssh
+config must not leave a box on a stale copy. The write is skipped when
+the bytes are unchanged. If the host has no
+<code>/etc/ssh/ssh_config</code>, nothing is bound and nothing is broken
+— with no includes to check, ssh was never going to fail.</p>
 
 </section>
 <section id="decisions">
@@ -1397,6 +1471,33 @@ rule rather than adding to it.</p>
 <p>The grammar also drops <code>.</code>, which had no use in a box name
 and whose slug behaviour was never established:
 <strong><code>[a-z0-9][a-z0-9_-]{0,63}</code></strong>.</p>
+<h3><span class="num">3.14</span>Every y/n takes an Enter, and every new box is pre-trusted.</h3>
+<p>Two opposite adjustments to the same surface, and the difference
+between them is who authored the answer.</p>
+<p><strong>Confirmations do not auto-submit.</strong>
+<code>questionary</code>'s default is that <code>y</code> or
+<code>n</code> <em>is</em> the answer — the prompt closes on the
+keystroke. Every confirmation in agent_box guards something (an archive,
+a delete, a sync that rewrites a golden), and each one is preceded by
+output the user is still reading, so a keystroke aimed at the terminal a
+moment earlier lands on a decision. <code>auto_enter=False</code> makes
+the letter a selection and Enter the commit. The one prompt that already
+worked this way — <code>confirm_typed</code>, where the only copy of
+something dies — is unchanged.</p>
+<p><strong>The Claude Code trust dialog is answered before it is
+asked.</strong> Every box is a fresh absolute path, and trust is
+recorded per path (§2.3), so the first session in every box opened on
+"do you trust the files in this folder?" — a question already answered
+by the golden it was snapshotted from, re-asked for a directory
+agent_box created itself, seconds earlier, and is about to hand to a
+sandboxed session. Nobody reads that dialog by the third box; it only
+trains the reflex that the previous paragraph exists to defeat.
+<code>resume</code> seeds <code>hasTrustDialogAccepted</code> for the
+box path before <code>execvpe</code>, under Claude Code's own config
+lock, and treats every failure as a no-op — a box that misses the seed
+shows the dialog once, exactly as before. Seeding on <code>resume</code>
+rather than <code>create</code> means boxes made before this existed get
+it too, on their next entry.</p>
 
 </section>
 <section id="storage-layout">
@@ -1480,9 +1581,9 @@ a golden means snapshotting that golden.</li>
 │   ├── CLAUDE.md                      # inherited by every box, read-only bind (§5)
 │   └── settings.json                  # static deny rules, shared by all boxes
 └── state/
+    ├── ssh_config                     # host ssh config, flattened + user-owned (§2.4)
     ├── boxes/&lt;name&gt;/                  # per-box metadata, never inside the box (§8)
     │   ├── meta.toml                  #   authoritative scalars
-    │   ├── cache.toml                 #   regenerable; safe to delete
     │   ├── settings.json              #   generated deny policy (§3.4)
     │   ├── BOX.md                     #   appended to the system prompt
     │   └── session.lock               #   flock held by claude (§3.6)
@@ -1596,7 +1697,7 @@ be.</p>
 <p>Real binary is <code>agent_box</code>; <code>ab</code> is the shell
 function (§9).</p>
 <pre><code>ab new [name] [--golden G] [--no-sync] [--no-launch]
-ab ls [--json] [--long]        # and `ab` with no arguments at all
+ab ls [--json]                  # and `ab` with no arguments at all
 ab resume &lt;name&gt;
 ab cd [name]                    # move the caller&#39;s shell into a box, no session
 ab close [name]
@@ -1622,16 +1723,21 @@ is omitted</strong>: a fuzzy picker over the entities valid for
 defaults for new values.</p>
 <h3><span class="num">7.1</span><code>new</code></h3>
 <pre><code>$ ab new
+? Box name .......... endjinn-gpu-fix          ← no default; validated as you type
 ? Golden ............ ❯ endjinn   (3 repos, synced 2h ago)
                         webapp    (1 repo,  synced 6d ago)  <span class="v open">!</span> stale
                         scratch   (no repos)
-? Box name .......... endjinn-gpu-fix          ← no default; validated as you type
-? Sync golden first?  Yes  (fetch + ff 3 repos)
+? Sync golden first?  Yes  (fetch + ff 3 repos)   ← y/n selects, Enter commits
   ✓ synced endjinn (2 repos updated)
   ✓ snapshot boxes/box_endjinn-gpu-fix         (8ms)
   ✓ session bound: endjinn-gpu-fix
   → entering box</code></pre>
-<p>Steps: resolve golden → optional sync →
+<p><strong>Name first.</strong> The name is the only answer that is
+wholly the user's; asked after the golden picker it read as a property
+of the golden, which is exactly backwards — the box is the thing being
+made and the golden is where it comes from. Everything else follows from
+the name: which golden, then whether to sync it.</p>
+<p>Steps: name → resolve golden → optional sync →
 <code>btrfs subvolume snapshot goldens/golden_G boxes/box_N</code>
 (under <code>state/names.lock</code>, §3.5) → write
 <code>state/boxes/N.md</code> → insert DB row → print the box directory
@@ -1645,12 +1751,12 @@ shell function can <code>cd</code>.</p>
  ●  scratch  never     notes/, snippets/
 
 BOXES                                       1 live · 5 total · 2 archived
-    NAME              STATE     GOLD     CREATED  LAST USED        SIZE
- ●  endjinn-gpu-fix   live      endjinn  2h ago   now              340M
- ▷  endjinn-parser    active    endjinn  1d ago   1d ago            62M
- ○  webapp-css        new       webapp   4d ago   never            2.0M
- ⛁  endjinn-oom-hunt  archived  endjinn  1mo ago  closed 3d ago    1.1G
- ⛁  webapp-spike      archived  webapp   2mo ago  closed 2w ago     40M
+    NAME              STATE     GOLD     CREATED  LAST USED
+ ●  endjinn-gpu-fix   live      endjinn  2h ago   now
+ ▷  endjinn-parser    active    endjinn  1d ago   1d ago
+ ○  webapp-css        new       webapp   4d ago   never
+ ⛁  endjinn-oom-hunt  archived  endjinn  1mo ago  closed 3d ago
+ ⛁  webapp-spike      archived  webapp   2mo ago  closed 2w ago
 
   1 delete pending · reaper running</code></pre>
 <p>A golden's row shows what it <em>holds</em> rather than statistics
@@ -1664,16 +1770,20 @@ lifecycle and splitting them made the archived ones easy to forget.
 <code>live</code> a session is attached right now, <code>active</code>
 open and resumed before, <code>new</code> never opened,
 <code>archived</code> read-only. Rows sort live first, then open, then
-archived — most actionable at the top. Sizes are exclusive bytes: what
-the box costs beyond its golden (§8.1).</p>
+archived — most actionable at the top.</p>
 <p><code>ls</code> must stay instant no matter how many boxes exist, so
-nothing in it is computed synchronously by default. Size comes from the
-cache (§8.1) and <code>--long</code> forces a refresh. The live/idle
-state is the one live probe, and it is a non-blocking <code>flock</code>
-per box — microseconds (§3.6). Git status is deliberately <em>not</em> a
-column: it was noise in a list whose job is "which boxes exist and which
-am I using", and it is computed live where it actually matters, in
-<code>close</code>.</p>
+nothing in it is computed synchronously. The live/idle state is the one
+live probe, and it is a non-blocking <code>flock</code> per box —
+microseconds (§3.6).</p>
+<p>Neither <strong>size</strong> nor <strong>git status</strong> is a
+column. Both were the same mistake in two shapes: a number that had to
+be measured, cached, aged and refreshed, in a list whose job is "which
+boxes exist and which am I using". Size in particular was answering a
+question about the <em>filesystem</em> —
+<code>btrfs filesystem du</code> is still there to ask directly when
+that is the actual question — in a view about <em>work</em>. Removing it
+took the cache, its TTL, its <code>cache.toml</code>, and the
+<code>--long</code> flag that existed only to bypass them.</p>
 <h3><span class="num">7.3</span><code>sync</code></h3>
 <p>For each <strong>top-level</strong> entry of a golden that is a git
 repo: <code>git fetch --all --prune</code>, then fast-forward the
@@ -1691,15 +1801,16 @@ independent, and existing boxes simply stay at the older content.</p>
 <h3><span class="num">7.4</span><code>close</code> /
 <code>restore</code> / <code>delete</code></h3>
 <ul>
-<li><strong>close</strong>: warns before it freezes anything. For each
-top-level git repo in the box it runs
-<code>git status --porcelain</code> and <code>git log @{u}..</code>, and
-reports uncommitted changes, untracked files, and unpushed commits, then
-asks for confirmation. This is the one place a synchronous git walk is
-clearly worth its cost — <code>close</code> makes the box read-only, and
-work that exists nowhere else would be frozen silently. Only git repos
-can be checked; loose files that changed are not detectable and the
-prompt says so. Then, <strong>in this order</strong>:
+<li><strong>close</strong>: archives, and asks nothing. It once walked
+every top-level git repo for uncommitted, untracked and unpushed work
+and made you confirm past it — but <code>close</code> destroys nothing.
+The box is still there and <code>ab restore</code> brings it back
+writable, so the warning was about work that was never at risk, on the
+one command you reach for when you are <em>done</em> thinking about a
+box. It also could not be trusted: loose files outside a repo are not
+detectable, so the prompt had to disclaim its own coverage. The
+confirmation that guards work belongs on <code>delete</code>, and that
+is the only place it is now. So: <strong>in this order</strong>,
 <code>os.rename(boxes/box_N → archive/box_N)</code>, <em>then</em>
 <code>btrfs property set ro true</code>. The reverse fails — a read-only
 subvolume cannot be renamed (§2.1). Finally record
@@ -1738,7 +1849,6 @@ scalars per box.</p>
 it:</p>
 <pre><code>state/boxes/&lt;name&gt;/
 ├── meta.toml            # authoritative, small, hand-editable
-├── cache.toml           # regenerable; safe to delete at any time
 ├── settings.json        # generated deny policy (§3.4)
 ├── BOX.md               # appended to the system prompt
 └── session.lock         # flock held by the claude process (§3.6)</code></pre>
@@ -1781,17 +1891,16 @@ golden's, not its own — measured, and a trap worth recording.</p>
 without privilege</h3>
 <p><code>btrfs filesystem du -s &lt;path&gt;</code> reports
 <strong>Total / Exclusive / Set shared</strong> and runs unprivileged —
-measured at 71 ms over 10 000 files. <em>Exclusive</em> is exactly the
-number worth showing: how much a box costs beyond the golden it came
-from. No qgroups, therefore no <code>sudo</code> (§3.0).</p>
-<p>71 ms is cheap once and too slow ten times over, so it never sits on
-the <code>ls</code> path. <code>cache.toml</code> holds
-<code>size_excl</code>, the git status summary, and the timestamps they
-were taken at; it is refreshed by the same detached-worker mechanism the
-reaper uses (§10) after <code>new</code>, <code>close</code> and
-<code>sync</code>. <code>ls</code> prints cached values with their age;
-<code>ls --long</code> refreshes synchronously. Deleting any
-<code>cache.toml</code> is always safe.</p>
+measured at 71 ms over 10 000 files, no qgroups and therefore no
+<code>sudo</code> (§3.0). <em>Exclusive</em> is the interesting figure:
+what a box costs beyond the golden it came from.</p>
+<p>agent_box does not show it. 71 ms is cheap once and too slow ten
+times over, so it never sat on the <code>ls</code> path directly — it
+went through a <code>cache.toml</code>, an mtime check, a TTL, and a
+<code>--long</code> flag to force a refresh, which is a great deal of
+machinery for a column nobody acted on (§7.2). All of it is gone, and
+<code>btrfs filesystem du</code> is one command away for the rare moment
+the question is really about bytes.</p>
 <p>Derived and never stored: session liveness (a non-blocking
 <code>flock</code>, §3.6), and session last-activity (mtime of
 <code>~/.claude/projects/&lt;slug&gt;/&lt;uuid&gt;.jsonl</code>).</p>
@@ -2128,8 +2237,16 @@ once</td>
 §3.12 rather than papered over</td>
 </tr>
 <tr>
-<td><code>cache.toml</code> missing or corrupt</td>
-<td>Ignored and regenerated; it is never authoritative</td>
+<td>Host has no <code>/etc/ssh/ssh_config</code>, or it cannot be
+read</td>
+<td>No bind; ssh runs on its built-in defaults. With no includes to
+perm-check there was nothing to fix (§2.4)</td>
+</tr>
+<tr>
+<td>Claude Code's global config locked, unparseable, or absent when a
+box launches</td>
+<td>The trust seed silently does nothing and the session opens on the
+dialog once, exactly as it did before the seed existed (§3.14)</td>
 </tr>
 <tr>
 <td>Claude session transcript missing or empty</td>
@@ -2274,8 +2391,30 @@ out the reaper</td>
 </tr>
 <tr>
 <td>Closing with unpushed work</td>
-<td>Warn and confirm, checking every top-level repo</td>
+<td>Nothing — <code>close</code> is reversible; the confirmation lives
+on <code>delete</code></td>
 <td>§7.4</td>
+</tr>
+<tr>
+<td>A size column in <code>ls</code></td>
+<td>Dropped, with its cache, TTL and <code>--long</code> flag</td>
+<td>§7.2, §8.1</td>
+</tr>
+<tr>
+<td>y/n prompts</td>
+<td>Letter selects, Enter commits — never auto-submit</td>
+<td>§3.14</td>
+</tr>
+<tr>
+<td>Claude Code's trust dialog</td>
+<td>Pre-answered per box, best effort, under Claude Code's lock</td>
+<td>§3.14, §2.3</td>
+</tr>
+<tr>
+<td>ssh broken by the user namespace</td>
+<td>Flatten the host's <code>ssh_config</code> into a user-owned copy
+and bind it over the original</td>
+<td>§2.4</td>
 </tr>
 <tr>
 <td>Archive retention</td>

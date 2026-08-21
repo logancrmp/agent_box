@@ -86,17 +86,6 @@ def set_terminal_title(text: str) -> None:
     sys.stderr.flush()
 
 
-def human_bytes(value: int | None) -> str:
-    if value is None or value < 0:
-        return "–"
-    size = float(value)
-    for unit in ("B", "K", "M", "G", "T"):
-        if size < 1024 or unit == "T":
-            return f"{size:.0f}{unit}" if unit in ("B", "K") else f"{size:.1f}{unit}"
-        size /= 1024
-    return f"{size:.1f}T"
-
-
 def ago(stamp: int | None) -> str:
     if not stamp:
         return "never"
@@ -252,8 +241,7 @@ def _render_boxes(boxes: list[dict]) -> None:
         out.print("  [dim]none — `ab new` to make one[/dim]")
         return
 
-    table = _table(["NAME", "STATE", "GOLD", "CREATED", "LAST USED", "SIZE"],
-                   ["left", "left", "left", "left", "left", "right"])
+    table = _table(["NAME", "STATE", "GOLD", "CREATED", "LAST USED"])
     for b in _ordered(boxes):
         glyph, state_text, state_style = _state(b)
         table.add_row(
@@ -263,7 +251,6 @@ def _render_boxes(boxes: list[dict]) -> None:
             Text(b["golden"], style=META),
             Text(ago(b["created"]), style=META),
             Text(_last_used(b), style="yellow" if b["stale"] else META),
-            Text(human_bytes(b["size"]), style=META),
         )
     out.print(table)
 

@@ -117,26 +117,6 @@ def test_doctor_removes_a_stale_installed_completion(store, monkeypatch, tmp_pat
     assert [c for c in setup.run_checks() if c.name == "completions"][0].ok
 
 
-def test_ls_size_cache_expires(store):
-    """A box's root mtime does not change when a nested file does, so the cache
-    needs a TTL or a wrong value persists forever."""
-    import time as _time
-
-    from agent_box import cli, goldens, boxes as boxes_mod
-
-    goldens.create("g")
-    box = boxes_mod.create("b", "g")
-    cache = config.box_state_dir("b") / "cache.toml"
-
-    meta.update(cache, meta.CACHE_DEFAULTS, size_excl=999_999,
-                size_at=int(_time.time()))
-    assert cli._cached_size(cache, box.path, refresh=False) == 999_999  # inside TTL
-
-    meta.update(cache, meta.CACHE_DEFAULTS, size_excl=999_999,
-                size_at=int(_time.time()) - config.SIZE_CACHE_TTL_SECONDS - 5)
-    assert cli._cached_size(cache, box.path, refresh=False) != 999_999  # expired
-
-
 def test_update_upgrades_rather_than_deleting_its_own_venv(monkeypatch):
     """`reinstall` removes the venv this process is running out of, which kills any
     lazy import made during the rebuild — that is what froze the update spinner.

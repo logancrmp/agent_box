@@ -22,11 +22,11 @@ GOLD IMAGES
  ●  webapp   ⚠ 1w ago  webapp
 
 BOXES   1 live · 4 total · 1 archived
-    NAME            STATE     GOLD     CREATED  LAST USED        SIZE
- ●  endjinn-gpu-fix live      endjinn  2h ago   now            324.2M
- ▷  endjinn-parser  active    endjinn  1d ago   1d ago          59.1M
- ○  webapp-css      new       webapp   4d ago   never            1.9M
- ⛁  oom-hunt        archived  endjinn  1mo ago  closed 3d ago    1.0G
+    NAME            STATE     GOLD     CREATED  LAST USED
+ ●  endjinn-gpu-fix live      endjinn  2h ago   now
+ ▷  endjinn-parser  active    endjinn  1d ago   1d ago
+ ○  webapp-css      new       webapp   4d ago   never
+ ⛁  oom-hunt        archived  endjinn  1mo ago  closed 3d ago
 ```
 
 ## Why

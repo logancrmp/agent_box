@@ -16,8 +16,7 @@ from pathlib import Path
 import click
 
 from agent_box import (
-    btrfs, config, gitinfo, interactive, memory, meta, reaper, registry,
-    sandbox, ui,
+    config, gitinfo, interactive, memory, reaper, registry, sandbox, ui,
 )
 from agent_box import boxes as boxes_mod
 from agent_box import goldens as goldens_mod
@@ -65,6 +64,21 @@ def new(name, golden, no_sync, no_launch, print_name):
         if not available:
             raise AgentBoxError("no goldens yet", hint="`ab gold new` to make one")
 
+        # Name first: it is the one answer that is entirely the user's, and asking for
+        # it while the golden list is still on screen made the box feel like a property
+        # of the golden. Golden, then sync, follow from it.
+        if not name:
+            # Validated as it is typed: an empty, malformed or taken name is
+            # rejected in the prompt rather than after the user has committed to it.
+            name = interactive.text(
+                "Box name",
+                validate=lambda value: registry.name_error(value) or True,
+            )
+            if not name:
+                return
+            name = name.strip()
+        registry.assert_available(name)
+
         if not golden:
             if len(available) == 1:
                 golden = available[0].name
@@ -80,18 +94,6 @@ def new(name, golden, no_sync, no_launch, print_name):
                 if not golden:
                     return
         golden_obj = goldens_mod.load(golden)
-
-        if not name:
-            # Validated as it is typed: an empty, malformed or taken name is
-            # rejected in the prompt rather than after the user has committed to it.
-            name = interactive.text(
-                "Box name",
-                validate=lambda value: registry.name_error(value) or True,
-            )
-            if not name:
-                return
-            name = name.strip()
-        registry.assert_available(name)
 
         if not no_sync and golden_obj.repos:
             if interactive.confirm(f"Sync {golden} first? ({len(golden_obj.repos)} repos)",
@@ -230,27 +232,19 @@ def edit_cmd(name):
 
 @main.command()
 @click.argument("name", required=False)
-@click.option("--yes", "-y", is_flag=True, help="Skip the unpushed-work confirmation.")
-def close(name, yes):
-    """Archive a box, making it read-only."""
+def close(name):
+    """Archive a box, making it read-only.
+
+    No unpushed-work audit, deliberately. `close` does not destroy anything — the box
+    is still there, `ab restore` brings it back writable — so a git walk over every
+    repo in it bought a warning about work that was never at risk, on the one command
+    you reach for when you are done thinking about a box. `delete` is where the
+    confirmation belongs, and that is where it is.
+    """
     try:
         name = name or _pick_box(("open",), "Close which box")
         if not name:
             return
-        box = boxes_mod.load(name, states=("open",))
-
-        statuses = boxes_mod.repo_statuses(box)
-        risky = [s for s in statuses if not s.clean]
-        if risky:
-            ui.warn(f"{name} has work that exists nowhere else:")
-            for st in risky:
-                ui.out.print(f"    [yellow]{st.path.name}[/yellow]  {st.summary()}"
-                             f"  [dim]({st.branch})[/dim]")
-            ui.info("loose files outside a git repo cannot be checked")
-            if not yes and not interactive.confirm("Archive anyway?", default=False):
-                ui.info("cancelled")
-                return
-
         boxes_mod.close(name)
         ui.ok(f"{name} archived and made read-only")
         ui.info(f"`ab restore {name}` to bring it back")
@@ -312,11 +306,10 @@ def _pick_box(states, prompt):
 
 @main.command(name="ls")
 @click.option("--json", "as_json", is_flag=True, help="Machine-readable output on stdout.")
-@click.option("--long", "-l", "long_", is_flag=True, help="Refresh sizes now instead of using the cache.")
-def ls_cmd(as_json, long_):
+def ls_cmd(as_json):
     """List goldens and boxes."""
     try:
-        golden_rows, box_rows = _collect(long_)
+        golden_rows, box_rows = _collect()
         if as_json:
             click.echo(json.dumps({"goldens": golden_rows, "boxes": box_rows}, indent=2))
             return
@@ -327,7 +320,7 @@ def ls_cmd(as_json, long_):
         _fail(exc)
 
 
-def _collect(refresh: bool):
+def _collect():
     now = int(time.time())
     stale_cutoff = config.STALE_AFTER_DAYS * 86400
     box_list = boxes_mod.all_boxes()
@@ -346,8 +339,6 @@ def _collect(refresh: bool):
 
     box_rows = []
     for b in box_list:
-        state_dir = config.box_state_dir(b.name)
-        size = _cached_size(state_dir / "cache.toml", b.path, refresh)
         last = int(b.meta.get("last_accessed_at") or 0)
         reference = last or int(b.meta.get("created_at") or 0)
         box_rows.append({
@@ -358,24 +349,9 @@ def _collect(refresh: bool):
             "last_accessed": last,
             "closed": int(b.meta.get("closed_at") or 0),
             "live": b.live,
-            "size": size,
             "stale": bool(reference) and (now - reference > stale_cutoff) and not b.live,
         })
     return golden_rows, box_rows
-
-
-def _cached_size(cache_path: Path, target: Path, refresh: bool) -> int | None:
-    data = meta.read(cache_path, meta.CACHE_DEFAULTS)
-    taken = int(data.get("size_at") or 0)
-    if refresh or taken == 0 or time.time() - taken > config.SIZE_CACHE_TTL_SECONDS:
-        value = btrfs.exclusive_bytes(target)
-        meta.update(cache_path, meta.CACHE_DEFAULTS,
-                    size_excl=value if value is not None else -1, size_at=int(time.time()))
-        return value
-    stored = int(data.get("size_excl", -1))
-    return None if stored < 0 else stored
-
-
 
 
 def _maybe_housekeeping() -> None:

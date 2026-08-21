@@ -86,3 +86,117 @@ def test_a_whole_golden_can_be_moved_to_trash(golden):
     """A golden's *name* lives in the root subvolume, exactly like a box's."""
     goldens.delete("src")
     assert (config.trash_dir() / "golden_src").is_dir()
+
+
+def test_trust_seed_answers_the_dialog_for_the_box_path(golden):
+    """A box is a directory Claude Code has never seen, so without this every single
+    one opens on the trust dialog."""
+    import json
+
+    boxes.create("mine", "src")
+    assert sandbox.trust_box("mine")
+
+    data = json.loads(config.claude_config_file().read_text())
+    entry = data["projects"][str(config.box_path("mine"))]
+    assert entry["hasTrustDialogAccepted"] is True
+
+
+def test_trust_seed_keeps_everything_else_in_the_config(golden):
+    """The file is Claude Code's and holds its credentials — we add one key to it,
+    we do not rewrite it."""
+    import json
+
+    boxes.create("mine", "src")
+    path = config.claude_config_file()
+    path.write_text(json.dumps({
+        "oauthAccount": {"accountUuid": "keep-me"},
+        "projects": {"/somewhere/else": {"hasTrustDialogAccepted": True}},
+    }))
+
+    assert sandbox.trust_box("mine")
+    data = json.loads(path.read_text())
+    assert data["oauthAccount"]["accountUuid"] == "keep-me"
+    assert "/somewhere/else" in data["projects"]
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_trust_seed_gives_up_rather_than_fighting_the_config_lock(golden):
+    """proper-lockfile makes the lock *be* a directory; a live one means a session is
+    mid-write, and the dialog is a smaller price than a clobbered config."""
+    boxes.create("mine", "src")
+    lock = Path(str(config.claude_config_file()) + ".lock")
+    lock.mkdir()
+    try:
+        assert not sandbox.trust_box("mine")
+    finally:
+        lock.rmdir()
+
+
+def test_ssh_config_include_is_inlined_where_it_stood(tmp_path):
+    """An Include can sit inside a `Match` block and inherit it — Fedora pulls the
+    system crypto policy into `Match final all` that way. Content spliced anywhere
+    else would apply unconditionally instead."""
+    crypto = tmp_path / "crypto.conf"
+    crypto.write_text("Ciphers aes256-ctr\n")
+    redhat = tmp_path / "50-redhat.conf"
+    redhat.write_text(f"Match final all\n\tInclude {crypto}\n\tGSSAPIAuthentication yes\n")
+    top = tmp_path / "ssh_config"
+    top.write_text(f"Host *\nInclude {redhat}\n")
+
+    text = "\n".join(sandbox._flatten_ssh_config(top))
+    assert (text.index("Match final all")
+            < text.index("Ciphers aes256-ctr")
+            < text.index("GSSAPIAuthentication yes"))
+
+
+def test_flattened_ssh_config_has_no_live_include_left(tmp_path):
+    """Every surviving Include would be perm-checked against a root-owned file, which
+    is the whole failure being fixed."""
+    inner = tmp_path / "inner.conf"
+    inner.write_text("Include /etc/nonexistent/*.conf\nCompression yes\n")
+    top = tmp_path / "ssh_config"
+    top.write_text(f"Include {inner}\n")
+
+    lines = sandbox._flatten_ssh_config(top)
+    assert "Compression yes" in lines
+    assert all(line.lstrip().startswith("#") for line in lines if "nclude" in line)
+
+
+def test_ssh_include_tolerates_globs_that_match_nothing(tmp_path):
+    """Not an error to ssh, and not one here."""
+    top = tmp_path / "ssh_config"
+    top.write_text(f"Include {tmp_path}/nothing/*.conf\nBatchMode yes\n")
+    assert "BatchMode yes" in sandbox._flatten_ssh_config(top)
+
+
+def test_ssh_include_recursion_terminates(tmp_path):
+    """A config that includes itself must hit the depth limit, not the stack."""
+    top = tmp_path / "ssh_config"
+    top.write_text(f"Include {top}\n")
+    assert sandbox._flatten_ssh_config(top) is not None
+
+
+def test_bwrap_binds_our_own_ssh_config_over_the_hosts(golden):
+    """Root-owned files read as `nobody` inside the user namespace, and ssh refuses a
+    config it cannot attribute to root or to you — so git over SSH died in every box
+    before it reached authentication."""
+    if not sandbox.SYSTEM_SSH_CONFIG.exists():
+        pytest.skip("host has no /etc/ssh/ssh_config to flatten")
+    boxes.create("mine", "src")
+    assert sandbox.write_ssh_config() == config.ssh_config_file()
+
+    argv = sandbox.bwrap_argv("mine", ["true"])
+    at = argv.index(str(sandbox.SYSTEM_SSH_CONFIG))
+    assert argv[at - 2] == "--ro-bind"
+    assert argv[at - 1] == str(config.ssh_config_file())
+
+
+def test_ssh_config_is_rewritten_only_when_the_host_changes(golden):
+    """It is regenerated on every launch, so the write itself must be a no-op when
+    nothing moved."""
+    if not sandbox.SYSTEM_SSH_CONFIG.exists():
+        pytest.skip("host has no /etc/ssh/ssh_config to flatten")
+    path = sandbox.write_ssh_config()
+    first = path.stat().st_mtime_ns
+    assert sandbox.write_ssh_config() == path
+    assert path.stat().st_mtime_ns == first

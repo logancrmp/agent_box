@@ -59,7 +59,7 @@ _agent_box() {
     args)
       case $words[1] in
         resume|close)
-          _arguments '1: :_ab_open' '(-y --yes)'{-y,--yes}'[skip confirmation]'
+          _arguments '1: :_ab_open'
           ;;
         cd)       _arguments '1: :_ab_any_box' ;;
         edit)     _arguments '1: :_ab_any_box' ;;
@@ -75,7 +75,7 @@ _agent_box() {
             '--no-launch[create without starting a session]'
           ;;
         ls)
-          _arguments '--json[machine-readable output]' {-l,--long}'[refresh sizes and git status]'
+          _arguments '--json[machine-readable output]'
           ;;
         gold)
           local -a gsub

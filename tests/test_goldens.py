@@ -109,7 +109,7 @@ def test_a_repo_with_no_commits_is_still_a_repo(store, tmp_path):
     (repo / "work.txt").write_text("real work that exists nowhere else\n")
     st = gitinfo.status(repo)
     assert st.untracked == 1
-    assert not st.clean            # close must warn about this
+    assert not st.clean            # `gold rm` must warn about this
 
     ok, detail = gitinfo.fetch_and_ff(repo)
     assert not ok and "no commits" in detail

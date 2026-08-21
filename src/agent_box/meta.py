@@ -95,8 +95,3 @@ GOLDEN_DEFAULTS: dict[str, Any] = {
     "last_sync_status": "",
     "origin": "",
 }
-
-CACHE_DEFAULTS: dict[str, Any] = {
-    "size_excl": -1,
-    "size_at": 0,
-}
