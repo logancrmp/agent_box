@@ -1,0 +1,148 @@
+# bot_box
+
+Parallel, isolated agentic workspaces backed by btrfs snapshots. A curated tree is a
+**golden**; snapshotting one produces a disposable **box** with its own Claude Code
+session and its own filesystem namespace.
+
+`DESIGN.md` is the canonical design document — it records *why* each decision was made
+and what was rejected. This file is the working map: what the code does, and the
+invariants that are easy to break without noticing.
+
+## Command surface
+
+```
+bb new [name] [--golden G] [--no-sync] [--no-launch]
+bb resume <name>          bb cd [name]           bb edit [name]
+bb path <name>            bb close [name]        bb restore [name]
+bb delete <name>… [-y]
+bb ls [--json] [--long]   bb sync [golden]        # bare `bb` is `bb ls`
+bb gold new [name] [--add PATH|URL]…
+bb gold modify <name> [--add …] [--rm …]
+bb gold ls | path <name> | rm <name> | rename <old> <new>
+bb reaper status|drain    bb setup    bb doctor [--fix]    bb update
+bb shell-init zsh         bb completions zsh
+```
+
+`bot_box` is the binary; `bb` is a zsh function that wraps it so `cd` affects the
+caller's shell. Any command with a required argument becomes an interactive picker when
+omitted. With no arguments at all the group runs `ls` rather than printing help — the
+store is what you want to see; `-h` is there when it isn't.
+
+## Architecture
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | Paths, `$BB_ROOT` resolution, the Claude Code project slug |
+| `registry.py` | Names, uniqueness, the claim lock, liveness |
+| `btrfs.py` | Subvolume create/snapshot/move/delete, with the traps encoded as guards |
+| `boxes.py` / `goldens.py` | The two lifecycles |
+| `sandbox.py` | bwrap argv and the generated deny policy |
+| `memory.py` | Per-golden shared memory symlinks |
+| `reaper.py` | Detached background deletion |
+| `meta.py` / `locks.py` | TOML metadata, flock helpers |
+| `gitinfo.py` | Repo status and fast-forward sync |
+| `ui.py` / `interactive.py` | Output (always stderr) and prompts |
+| `cli.py` | Click commands; the only module that prints to stdout |
+| `setup.py` | setup, doctor, shell/completion install |
+
+Everything is unprivileged. **bot_box never invokes `sudo` and never asks for it.**
+
+## Invariants
+
+Breaking any of these is silent, not loud. Most have a test guarding them; add one if
+you touch this list.
+
+**The filesystem is the registry.** Names come from four directories
+(`goldens/`, `boxes/`, `archive/`, `trash/`), never from a table. `state/*.toml` only
+*annotates* what exists. A row with no directory is stale; a directory with no row is a
+real box. There is no database — don't add one.
+
+**stdout carries one machine value; everything a human reads goes to stderr.** `bb`
+runs `bot_box new --print-name`, `bot_box path` and `bot_box cd` inside `$(...)`.
+Anything on stdout becomes the value the shell acts on. `ui.*` writes to stderr, and
+every `questionary` prompt passes an explicit stderr output — a picker once became a
+box name this way.
+`interactive_possible()` deliberately checks stdin+stderr, not stdout.
+
+**btrfs will not stop you doing the wrong thing:**
+- `snapshot src dst` where `dst` exists does **not** fail — it nests inside it. Always
+  check the destination first (`btrfs.snapshot` does).
+- A **read-only subvolume cannot be renamed** (`EROFS`). `close` renames *then* sets
+  `ro`; `restore` and `delete` clear `ro` *then* rename.
+- Shell `mv` nests into an existing target. Always `os.rename` (`btrfs.move`).
+- Content cannot leave a golden — that's a cross-subvolume rename, `EXDEV`. Golden item
+  removal is a synchronous in-place `rm -rf`, deliberately.
+- A golden's *name* lives in `goldens/`, so a whole golden moves to `trash/` exactly
+  like a box does. Only *contents* are stuck.
+
+**Claude Code specifics, all measured:**
+- `--session-id` **creates** a session and fails if the id exists; `--resume`
+  reattaches. Which flag to use is decided by whether the `<uuid>.jsonl` transcript
+  exists — ask the filesystem, don't track it.
+- `--settings` is read once at launch and **never re-read**. Regenerating policies fixes
+  the *next* launch; bwrap covers running sessions.
+- A deny glob covering the box's own path blocks it from reading itself, so siblings are
+  enumerated individually.
+- `Write(path)` rules are silently ignored. Use `Edit(path)`.
+- Deny rules are defeated by a runtime-constructed Bash path. bwrap is the real boundary.
+- Every path passed to `claude` must survive the namespace: `--tmpfs $BB_ROOT` hides
+  anything under `state/`, so per-box files are bound onto the tmpfs as dotfiles.
+- The project slug is lossy (`/` and `_` both become `-`), so name uniqueness is checked
+  on the **slug**, not the literal name.
+- Shared memory lives under `~/.claude`, not `$BB_ROOT` — the tmpfs would hide it.
+- Sessions launch with `--dangerously-skip-permissions` (bypass *on*), not
+  `--allow-dangerously-skip-permissions` (bypass merely *available*). It lives in the
+  argv because `execvpe` runs the binary and never sees a `claude` shell alias. Deny
+  rules still apply under bypass, so the policy layer survives it.
+
+**zsh expands aliases when a function is parsed**, so the rc block evals `shell-init`
+with `no_aliases` set, and the function prefixes `builtin cd` / `command bot_box`. A
+user's `alias cd=...` silently ate the path before this.
+
+**git:** `rev-parse HEAD` fails on a branch with no commits, so it cannot be used to
+detect a repo — use `--is-inside-work-tree` and `symbolic-ref --short HEAD`.
+
+**Caches are accelerators, never sources of truth.** `ls` caches size and git status
+with both an mtime check *and* a TTL, because a box's root mtime does not change when a
+file deep inside it does.
+
+## Development
+
+```sh
+pipx install --editable .   # live; nothing to reinstall while iterating
+uv venv && uv pip install -e . pytest
+python -m pytest            # creates and destroys REAL subvolumes
+python docs/build.py        # regenerate docs/design.html from DESIGN.md
+```
+
+**The version carries the commit.** `__init__.py` computes
+`<base>+g<short-hash>[.dirty]` by asking git when it is running from a checkout;
+`hatch_build.py` freezes the same answer into a generated `_build_info.py` at build
+time, for installed copies with no `.git` above them. Never commit that file, and never
+hardcode a version — bump `BASE_VERSION` in `__init__.py` only.
+
+Upgrading a non-editable copy is `pipx upgrade bot-box` — *not* `pipx install --force`
+(fails under pipx's uv backend, which refuses to reuse a venv it did not create) and
+*not* `pipx reinstall`, which **deletes the venv the running process lives in**: every
+lazy import made during the rebuild then raises, which is how the update spinner's
+refresh thread died mid-download. `upgrade` installs over the venv instead. It refetches
+a git URL even when the new commit's hash sorts lower than the old one — measured.
+
+**Tests use real btrfs**, under `/mnt/storage` by default (`BOT_BOX_TEST_BASE` to
+override). Mocking the filesystem would test nothing worth testing here — the
+interesting behaviour *is* the filesystem behaviour. Teardown clears `ro` before
+`rmtree`, or archived boxes survive it.
+
+Never point a test at a store someone is using: it will create and delete real boxes.
+
+`docs/design.html` is **generated** from `DESIGN.md` — edit the markdown and rebuild,
+never the HTML. Hand-mirroring the two drifted twice before the generator existed.
+
+## Conventions
+
+- Comments explain *why*, especially where a guard exists because the obvious approach
+  fails silently. Don't restate what the line does.
+- Errors are `BotBoxError` with an optional `hint`; the CLI prints them as one clean
+  line, never a traceback.
+- Prefer deleting a feature over adding a flag to it. The design has repeatedly gotten
+  smaller — no database, no names table, no index files, no `attach`, no loop device.

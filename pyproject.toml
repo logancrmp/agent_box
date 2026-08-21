@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bot_box"
+dynamic = ["version"]
+description = "Parallel, isolated agentic workspaces backed by btrfs snapshots"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Logan Crump", email = "logancrmp@gmail.com" }]
+keywords = ["btrfs", "snapshot", "claude", "agent", "workspace", "sandbox"]
+
+dependencies = [
+    "click>=8.1",
+    "rich>=13.0",
+    "questionary>=2.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/logancrmp/bot_box"
+
+[project.scripts]
+bot_box = "bot_box.cli:main"
+
+# The version is computed, not literal: __init__.py appends the commit to the release
+# series. `code` executes the file rather than regex-matching it, which is what makes
+# that possible.
+[tool.hatch.version]
+source = "code"
+path = "src/bot_box/__init__.py"
+expression = "__version__"
+
+[tool.hatch.build.hooks.custom]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bot_box"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
