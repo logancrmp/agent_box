@@ -153,7 +153,7 @@ def resume(name):
             ui.info("your shell stays put — use `ab resume` (not `agent_box`) to move it")
 
         os.chdir(path)
-        ui.set_terminal_title(name)                  # the tab reads as the box
+        ui.set_terminal_title(name, path)            # the tab reads as the box
         sys.stderr.flush()
         os.execvpe(argv[0], argv, env)               # we become claude; the lock rides along
     except AgentBoxError as exc:

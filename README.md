@@ -118,6 +118,25 @@ exec xdg-open "$1"    # file manager
 It is never committed and never shipped — which editor you use is not the repo's
 business.
 
+## Naming the terminal tab
+
+Entering a box runs a second script of yours, `~/.config/agent_box/title`, with the
+box name as `$1` and its directory as `$2`; leaving the box runs it again with no
+arguments, to put the title back. The first run writes a default.
+
+There is no single escape sequence to hard-code. Most terminals take the box name as
+an OSC 0 title, but Konsole ignores an application's title entirely — its tab is
+rendered from the profile's own *tab title format*, `%d : %n`, so the format is what
+has to be replaced:
+
+```sh
+printf '\033]50;tabtitle=boxes : %s\007' "$1" >&2   # Konsole
+printf '\033]0;%s\007' "$1" >&2                     # most other terminals
+```
+
+Write to stderr, not stdout: stderr is the terminal even when agent_box's stdout is
+being captured, and an escape sequence in a captured value is a bug (§9.1).
+
 ## How the isolation works
 
 Two layers, because they fail in opposite directions.

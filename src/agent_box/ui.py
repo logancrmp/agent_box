@@ -9,6 +9,7 @@ import time
 
 import contextlib
 import threading
+from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
@@ -67,23 +68,40 @@ def step(message: str) -> None:
     out.print(f"[cyan]→[/cyan] {message}")
 
 
-def set_terminal_title(text: str) -> None:
-    """Name the terminal tab after the box.
+def set_terminal_title(name: str, box_dir: Path) -> None:
+    """Name the terminal tab after the box, through the user's own title script.
 
-    Written straight to the terminal, not through rich, and only when stderr really
-    is one — under `$(...)` stdout is a pipe but stderr is still the tty, and a
-    stray escape sequence in a captured value is exactly the class of bug that made
-    a picker become a box name.
+    Which escape sequence names a tab is the terminal emulator's business, not ours.
+    Konsole ignores the OSC 0 title an application sets outright — its tab is drawn
+    from the profile's own format, so the format is what has to change (§3.15). So
+    agent_box writes no escape of its own: it runs `~/.config/agent_box/title` with
+    the box name, exactly as `ab edit` runs the user's editor script, and writes a
+    default there the first time.
 
-    Claude Code sets a title from --name as well; ours runs first and says the same
-    thing, so whichever wins, the tab reads as the box.
+    Only when stderr really is a terminal — under `$(...)` stdout is a pipe but
+    stderr is still the tty, and a stray escape sequence in a captured value is
+    exactly the class of bug that made a picker become a box name. The script's own
+    stdout is sent to /dev/null for the same reason: the tab title is not a machine
+    value and must never become one.
+
+    Cosmetic, so every failure is swallowed. A tab with the wrong name on it is not
+    a reason to stop a session launching.
     """
+    import subprocess
     import sys
+
+    from agent_box import setup
 
     if not sys.stderr.isatty():
         return
-    sys.stderr.write(f"\033]0;{text}\007")
-    sys.stderr.flush()
+    try:
+        script, created = setup.ensure_title_script()
+        if created:
+            info(f"wrote a default title script at {script}")
+        subprocess.run([str(script), name, str(box_dir)],
+                       stdout=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def ago(stamp: int | None) -> str:

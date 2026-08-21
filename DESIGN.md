@@ -850,6 +850,49 @@ Claude Code's own config lock, and treats every failure as a no-op — a box tha
 the seed shows the dialog once, exactly as before. Seeding on `resume` rather than
 `create` means boxes made before this existed get it too, on their next entry.
 
+### 3.15 The tab is named by a script of yours, because no one escape sequence works.
+
+Every box gets its own terminal tab, and a tab that says `bwrap` is a tab you cannot
+tell from the four beside it. Naming it looks like a one-liner — write OSC 0 and the
+title changes — and for most terminals it is. Konsole is the one that matters here,
+and Konsole does not work that way.
+
+**Konsole never shows the title an application sets.** Its tab is rendered from the
+profile's own *tab title format*, `%d : %n` by default — the working directory and the
+foreground program. An application's own OSC 0 title is available to that format as
+`%w`, and the default format does not use it. So the escape agent_box was writing was
+landing correctly and being displayed nowhere; every box's tab read `boxes : bwrap`,
+the same three words for all of them.
+
+Neither half of that default is salvageable inside a box. `%n` is `bwrap`, because
+bwrap *is* the process — `resume` `execvpe`s into it. And `%d` is not the box: read
+from outside the namespace, bwrap's working directory resolves to the box's **parent**,
+so `%d` is `boxes` for a box entered from the store and `~` for one entered from
+home. The directory token cannot name the box even in principle.
+
+What does work is `\033]50;tabtitle=…`, konsoleprofile's escape, which replaces the
+*format* for that session. Its argument is a format string, so the box name goes in
+literally and the tab reads `boxes : <box>` — the shape the default had, with the box
+in place of the program.
+
+**None of which belongs in agent_box.** That is one terminal's answer; the next one's
+is OSC 0, and tmux and screen want their own. Which escape sequence to write is a
+property of the terminal emulator you happen to use, exactly as personal and exactly as
+per-machine as which editor to open (§7). So it goes where the editor script already
+went: `~/.config/agent_box/title`, written with a working default on first launch,
+never committed and never shipped. agent_box's part is the contract — the box name as
+`$1`, its directory as `$2`, output on **stderr** (§9.1), stdout redirected to
+`/dev/null` so a tab title can never become a machine value, and every failure
+swallowed, because a mislabelled tab is not a reason to stop a session launching.
+
+**Putting it back is the shell function's job.** The launch path ends in `execvpe` —
+there is no agent_box left running when the session exits, so nothing on that side can
+restore the tab, and a format override outlives the session that set it. The `ab`
+function is the only thing still running, so it runs the same script again with no
+arguments once `agent_box resume` returns. What "put it back" means is the script's
+business too: Konsole's default format for the default script, whatever you set for
+yours.
+
 ---
 
 ## 4. Storage layout
@@ -1447,6 +1490,7 @@ Every question raised across fourteen drafts of review, and where the answer liv
 | A size column in `ls` | Dropped, with its cache, TTL and `--long` flag | §7.2, §8.1 |
 | y/n prompts | Letter selects, Enter commits — never auto-submit | §3.14 |
 | Claude Code's trust dialog | Pre-answered per box, best effort, under Claude Code's lock | §3.14, §2.3 |
+| Naming the terminal tab | A user script, not a built-in escape — Konsole shows only its own format | §3.15 |
 | ssh broken by the user namespace | Flatten the host's `ssh_config` into a user-owned copy and bind it over the original | §2.4 |
 | Archive retention | Never automatic; prompt at 14 days idle, clock reset by `close` | §3.11 |
 | `sync` edge cases | Report and skip; never implicit `git submodule update` | §7.3 |

@@ -114,6 +114,16 @@ def editor_script() -> Path:
     return CONFIG_DIR / "editor"
 
 
+def title_script() -> Path:
+    """The user's own terminal-title script, kept out of the repo.
+
+    Which escape sequence names a tab is a property of the terminal emulator, not of
+    agent_box — and no single one works everywhere (§3.15). So the sequence is the
+    user's to write, beside the editor script and for the same reason.
+    """
+    return CONFIG_DIR / "title"
+
+
 def ssh_config_file() -> Path:
     """The flattened ssh_config bound over /etc/ssh/ssh_config inside a box (§2.4).
 

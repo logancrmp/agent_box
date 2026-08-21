@@ -31,6 +31,14 @@ ab() {
       dir="$(command agent_box path "$2")" || return $?
       builtin cd -- "$dir" || return $?
       command agent_box resume "$2"
+      local ret=$?
+      # The session named this tab on its way in and cannot rename it on its way out:
+      # it `execvpe`d itself into claude, so nothing of agent_box is left to run when
+      # the session ends. This function is, which is why the reset lives here — the
+      # same script the launch used, with no box to name.
+      local title=${XDG_CONFIG_HOME:-$HOME/.config}/agent_box/title
+      [[ -t 2 && -x $title ]] && "$title" >/dev/null
+      return $ret
       ;;
     cd)
       # The picker (if any) draws on stderr, so it survives this substitution; only

@@ -133,6 +133,17 @@ non-blocking `flock` per box.
 commits. Every confirmation here guards something and sits directly under output the
 user is still reading.
 
+**The terminal tab is named by `~/.config/agent_box/title`, never by an escape
+agent_box writes itself.** Konsole renders its tab from the profile's own *tab title
+format* (`%d : %n`) and ignores an application's OSC 0 title, which is only the unused
+`%w` token — and inside a box `%n` is `bwrap` and `%d` is the box's *parent*, so
+neither token can name it. One terminal's answer is not another's, so the sequence is
+the user's script, like the editor script (§3.15). The contract: box name `$1`, box
+directory `$2`, output on **stderr**, the script's stdout to `/dev/null` so a title can
+never become a machine value, and every failure swallowed — a mislabelled tab must
+never stop a launch. Nothing of agent_box survives `execvpe`, so the reset (the same
+script, no arguments) is run by the `ab` zsh function after `resume` returns.
+
 ## Development
 
 ```sh

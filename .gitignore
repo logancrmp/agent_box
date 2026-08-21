@@ -5,7 +5,9 @@ dist/
 build/
 *.egg-info/
 
-# Personal editor script, if you keep a copy in the tree rather than in
-# ~/.config/agent_box/editor. Which editor you use is not the repo's business.
+# Personal editor and terminal-title scripts, if you keep copies in the tree rather
+# than in ~/.config/agent_box/. Which editor you use, and which escape sequence your
+# terminal listens to, are not the repo's business.
 /editor
+/title
 src/agent_box/_build_info.py

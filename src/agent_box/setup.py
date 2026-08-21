@@ -101,6 +101,44 @@ def ensure_editor_script() -> tuple[Path, bool]:
     return path, True
 
 
+TITLE_TEMPLATE = """#!/bin/sh
+# agent_box title script — yours to change, never committed.
+#
+# Run with the box name as $1 and the box directory as $2 just before a session
+# starts, and again with no arguments once it exits, to put the title back. Write to
+# stderr: that is the terminal even when agent_box's stdout is being captured, and
+# stdout here goes to /dev/null for exactly that reason.
+#
+# Konsole never shows the OSC 0 title an application sets. Its tab is drawn from the
+# profile's own *tab title format* — "%d : %n", directory and program — and an
+# application's own title is only the %w token, which that format does not use. So
+# the format itself is what has to be replaced. %d is no use inside a box: bwrap's
+# working directory, read from outside the namespace, comes back as the box's parent,
+# which is why every tab read "boxes : bwrap". The name goes in literally instead.
+
+if [ -n "$KONSOLE_VERSION" ]; then
+    # konsoleprofile's escape. Its argument is a *format*, so the reset is whatever
+    # your profile's own format is; "%d : %n" is Konsole's default.
+    if [ -n "$1" ]; then title="boxes : $1"; else title='%d : %n'; fi
+    printf '\\033]50;tabtitle=%s\\007' "$title" >&2
+else
+    # OSC 0 — window and icon title, understood by most other terminals.
+    printf '\\033]0;%s\\007' "${1:-${PWD##*/}}" >&2
+fi
+"""
+
+
+def ensure_title_script() -> tuple[Path, bool]:
+    """Return the title script, creating a default one the first time."""
+    path = config.title_script()
+    if path.exists():
+        return path, False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(TITLE_TEMPLATE)
+    path.chmod(0o755)
+    return path, True
+
+
 def shell_hook(shell: str = "zsh") -> str:
     """Everything the rc file needs: the `ab` function and its completion.
 
@@ -249,6 +287,12 @@ def run_checks() -> list[Check]:
         "editor script",
         True,
         str(editor) if editor.exists() else "not created yet — `ab edit` writes one",
+    ))
+    title = config.title_script()
+    checks.append(Check(
+        "title script",
+        True,
+        str(title) if title.exists() else "not created yet — `ab resume` writes one",
     ))
 
     stale = legacy_completion_file()

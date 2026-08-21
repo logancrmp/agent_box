@@ -1498,6 +1498,56 @@ lock, and treats every failure as a no-op — a box that misses the seed
 shows the dialog once, exactly as before. Seeding on <code>resume</code>
 rather than <code>create</code> means boxes made before this existed get
 it too, on their next entry.</p>
+<h3><span class="num">3.15</span>The tab is named by a script of yours, because no one escape sequence
+works.</h3>
+<p>Every box gets its own terminal tab, and a tab that says
+<code>bwrap</code> is a tab you cannot tell from the four beside it.
+Naming it looks like a one-liner — write OSC 0 and the title changes —
+and for most terminals it is. Konsole is the one that matters here, and
+Konsole does not work that way.</p>
+<p><strong>Konsole never shows the title an application sets.</strong>
+Its tab is rendered from the profile's own <em>tab title format</em>,
+<code>%d : %n</code> by default — the working directory and the
+foreground program. An application's own OSC 0 title is available to
+that format as <code>%w</code>, and the default format does not use it.
+So the escape agent_box was writing was landing correctly and being
+displayed nowhere; every box's tab read <code>boxes : bwrap</code>, the
+same three words for all of them.</p>
+<p>Neither half of that default is salvageable inside a box.
+<code>%n</code> is <code>bwrap</code>, because bwrap <em>is</em> the
+process — <code>resume</code> <code>execvpe</code>s into it. And
+<code>%d</code> is not the box: read from outside the namespace, bwrap's
+working directory resolves to the box's <strong>parent</strong>, so
+<code>%d</code> is <code>boxes</code> for a box entered from the store
+and <code>~</code> for one entered from home. The directory token cannot
+name the box even in principle.</p>
+<p>What does work is <code>\033]50;tabtitle=…</code>, konsoleprofile's
+escape, which replaces the <em>format</em> for that session. Its
+argument is a format string, so the box name goes in literally and the
+tab reads <code>boxes : &lt;box&gt;</code> — the shape the default had,
+with the box in place of the program.</p>
+<p><strong>None of which belongs in agent_box.</strong> That is one
+terminal's answer; the next one's is OSC 0, and tmux and screen want
+their own. Which escape sequence to write is a property of the terminal
+emulator you happen to use, exactly as personal and exactly as
+per-machine as which editor to open (§7). So it goes where the editor
+script already went: <code>~/.config/agent_box/title</code>, written
+with a working default on first launch, never committed and never
+shipped. agent_box's part is the contract — the box name as
+<code>$1</code>, its directory as <code>$2</code>, output on
+<strong>stderr</strong> (§9.1), stdout redirected to
+<code>/dev/null</code> so a tab title can never become a machine value,
+and every failure swallowed, because a mislabelled tab is not a reason
+to stop a session launching.</p>
+<p><strong>Putting it back is the shell function's job.</strong> The
+launch path ends in <code>execvpe</code> — there is no agent_box left
+running when the session exits, so nothing on that side can restore the
+tab, and a format override outlives the session that set it. The
+<code>ab</code> function is the only thing still running, so it runs the
+same script again with no arguments once <code>agent_box resume</code>
+returns. What "put it back" means is the script's business too:
+Konsole's default format for the default script, whatever you set for
+yours.</p>
 
 </section>
 <section id="storage-layout">
@@ -2409,6 +2459,12 @@ on <code>delete</code></td>
 <td>Claude Code's trust dialog</td>
 <td>Pre-answered per box, best effort, under Claude Code's lock</td>
 <td>§3.14, §2.3</td>
+</tr>
+<tr>
+<td>Naming the terminal tab</td>
+<td>A user script, not a built-in escape — Konsole shows only its own
+format</td>
+<td>§3.15</td>
 </tr>
 <tr>
 <td>ssh broken by the user namespace</td>
