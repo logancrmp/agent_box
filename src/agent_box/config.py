@@ -1,6 +1,6 @@
 """Where the store lives, and how we find it.
 
-$BB_ROOT is recorded in a file rather than an environment variable: a file cannot
+$AB_ROOT is recorded in a file rather than an environment variable: a file cannot
 be inherited stale by a long-lived shell, cannot be clobbered by one caller for
 another, and can be read by the zsh completion function without spawning Python.
 """
@@ -9,12 +9,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from bot_box.errors import NotSetUp
+from agent_box.errors import NotSetUp
 
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bot_box"
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "agent_box"
 ROOT_FILE = CONFIG_DIR / "root"
 
-#: Sub-directories of $BB_ROOT that hold subvolumes. Plain directories themselves.
+#: Sub-directories of $AB_ROOT that hold subvolumes. Plain directories themselves.
 STATE_DIRS = ("goldens", "boxes", "archive", "trash", "overlay", "state")
 
 BOX_PREFIX = "box_"
@@ -23,7 +23,7 @@ GOLDEN_PREFIX = "golden_"
 #: Idle time after which `ls` marks a box stale and housekeeping offers to act (§3.11).
 STALE_AFTER_DAYS = 14
 
-#: How long between housekeeping prompts, regardless of how often bb runs.
+#: How long between housekeeping prompts, regardless of how often ab runs.
 HOUSEKEEPING_COOLDOWN_HOURS = 24
 
 #: How long `ls` trusts a cached size.
@@ -48,14 +48,14 @@ def set_root_override(path: Path | None) -> None:
 
 
 def root(required: bool = True) -> Path:
-    """The configured $BB_ROOT."""
+    """The configured $AB_ROOT."""
     if _override is not None:
         return _override
     try:
         raw = ROOT_FILE.read_text().strip()
     except FileNotFoundError:
         if required:
-            raise NotSetUp("bot_box has no store configured")
+            raise NotSetUp("agent_box has no store configured")
         return None  # type: ignore[return-value]
     path = Path(raw)
     if required and not path.is_dir():
@@ -128,7 +128,7 @@ def claude_home() -> Path:
 
 def golden_memory_dir(name: str) -> Path:
     """The real memory store shared by every box made from this golden (§3.12)."""
-    return claude_home() / "bot_box" / "goldens" / name / "memory"
+    return claude_home() / "agent_box" / "goldens" / name / "memory"
 
 
 def claude_project_dir(box_dir: Path) -> Path:

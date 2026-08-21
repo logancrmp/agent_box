@@ -1,7 +1,7 @@
 """Per-golden shared memory."""
 from pathlib import Path
 
-from bot_box import boxes, config, goldens, memory
+from agent_box import boxes, config, goldens, memory
 
 
 def test_boxes_of_one_golden_share_a_store(golden):

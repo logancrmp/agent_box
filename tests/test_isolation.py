@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from bot_box import boxes, btrfs, config, goldens, memory, sandbox
-from bot_box.errors import BotBoxError
+from agent_box import boxes, btrfs, config, goldens, memory, sandbox
+from agent_box.errors import AgentBoxError
 
 
 def test_deny_policy_enumerates_siblings_but_not_self(golden):
@@ -40,7 +40,7 @@ def test_policy_regenerated_when_the_set_of_boxes_changes(golden):
 
 
 def test_every_path_given_to_claude_survives_the_tmpfs(golden):
-    """A tmpfs replaces $BB_ROOT, so anything under state/ would vanish inside."""
+    """A tmpfs replaces $AB_ROOT, so anything under state/ would vanish inside."""
     boxes.create("mine", "src")
     argv, _, _ = boxes.resume_argv("mine")
     bound = {argv[i + 2] for i, a in enumerate(argv) if a == "--ro-bind"}
@@ -77,7 +77,7 @@ def test_git_stops_at_the_box_boundary(golden):
 
 def test_content_cannot_leave_a_golden(golden):
     """EXDEV: why golden item removal cannot be queued to the reaper."""
-    with pytest.raises(BotBoxError) as excinfo:
+    with pytest.raises(AgentBoxError) as excinfo:
         btrfs.move(golden.path / "repo", config.trash_dir() / "repo")
     assert "different subvolumes" in str(excinfo.value)
 

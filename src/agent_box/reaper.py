@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from bot_box import btrfs, config
+from agent_box import btrfs, config
 
 
 def queue_dir() -> Path:
@@ -49,7 +49,7 @@ def pending() -> list[Path]:
 
 
 def is_running() -> bool:
-    from bot_box import locks
+    from agent_box import locks
 
     return locks.is_held(lock_path())
 
@@ -60,7 +60,7 @@ def spawn() -> bool:
     Returns True if we started one. Losing the race is not an error: whoever holds
     the lock will re-scan the queue before exiting and pick up our job.
     """
-    from bot_box import locks
+    from agent_box import locks
 
     probe = locks.try_acquire(lock_path())
     if probe is None:
@@ -71,7 +71,7 @@ def spawn() -> bool:
     log.parent.mkdir(parents=True, exist_ok=True)
     handle = log.open("a")
     subprocess.Popen(
-        [sys.executable, "-m", "bot_box.reaper", str(config.root())],
+        [sys.executable, "-m", "agent_box.reaper", str(config.root())],
         stdin=subprocess.DEVNULL,
         stdout=handle,
         stderr=handle,
@@ -93,7 +93,7 @@ def reap_one(path: Path) -> tuple[bool, str]:
 
 def run() -> int:
     """Drain the queue, then exit — holding the lock across the final check."""
-    from bot_box import locks
+    from agent_box import locks
 
     handle = locks.try_acquire(lock_path())
     if handle is None:

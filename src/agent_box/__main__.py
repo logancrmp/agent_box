@@ -1,4 +1,4 @@
-from bot_box.cli import main
+from agent_box.cli import main
 
 if __name__ == "__main__":
     main()

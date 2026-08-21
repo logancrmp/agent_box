@@ -1,4 +1,4 @@
-"""`bb edit` hands the box directory to the user's own editor script."""
+"""`ab edit` hands the box directory to the user's own editor script."""
 import os
 import stat
 import subprocess
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from bot_box import boxes, config, setup
+from agent_box import boxes, config, setup
 
 
 def test_default_script_is_created_once_and_is_executable(store, monkeypatch, tmp_path):

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from bot_box import config, locks, meta, setup
+from agent_box import config, locks, meta, setup
 
 
 def test_meta_round_trip(tmp_path):
@@ -82,21 +82,21 @@ def test_shell_hook_is_valid_zsh():
 
 
 def test_completion_is_valid_zsh():
-    source = (setup.SHELL_DIR / "_bot_box").read_text()
+    source = (setup.SHELL_DIR / "_agent_box").read_text()
     proc = subprocess.run(["zsh", "-n"], input=source, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
 
 
 def test_project_slug_matches_claude_code():
-    assert config.project_slug(Path("/home/logan/ai/bot_box")) == "-home-logan-ai-bot-box"
+    assert config.project_slug(Path("/home/logan/ai/agent_box")) == "-home-logan-ai-agent-box"
     assert config.project_slug(Path("/a/b_c")) == "-a-b-c"
 
 
 def test_shell_hook_carries_its_own_completion(store):
     """site-functions is not on every system's fpath, so nothing may depend on it."""
     hook = setup.shell_hook("zsh")
-    assert "bb ()" in hook or "bb()" in hook
-    assert "_bot_box" in hook and "compdef _bot_box bb bot_box" in hook
+    assert "ab ()" in hook or "ab()" in hook
+    assert "_agent_box" in hook and "compdef _agent_box ab agent_box" in hook
     proc = subprocess.run(["zsh", "-n"], input=hook, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
 
@@ -122,7 +122,7 @@ def test_ls_size_cache_expires(store):
     needs a TTL or a wrong value persists forever."""
     import time as _time
 
-    from bot_box import cli, goldens, boxes as boxes_mod
+    from agent_box import cli, goldens, boxes as boxes_mod
 
     goldens.create("g")
     box = boxes_mod.create("b", "g")
@@ -153,12 +153,12 @@ def test_update_upgrades_rather_than_deleting_its_own_venv(monkeypatch):
                         lambda argv, **kw: calls.append(argv) or Result())
     ok, _ = setup.upgrade()
     assert ok
-    assert calls == [["pipx", "upgrade", "bot-box"]], calls
+    assert calls == [["pipx", "upgrade", "agent-box"]], calls
 
 
 def test_update_spinner_degrades_off_a_terminal(capsys):
     """Piped output must not fill with animation frames."""
-    from bot_box import ui
+    from agent_box import ui
 
     assert not ui.out.is_terminal
     ran = False
@@ -173,7 +173,7 @@ def test_update_spinner_degrades_off_a_terminal(capsys):
 
 def test_update_output_names_no_implementation_detail(capsys):
     """An update is an update; how pipx fetches it is not the reader's business."""
-    from bot_box import ui
+    from agent_box import ui
 
     ui.update_current("0.1.0+gaaaaaaaa", "2026-01-01")
     ui.update_changed("0.1.0+gaaaaaaaa", "2026-01-01", "0.1.0+gbbbbbbbb", "2026-01-02")
@@ -186,13 +186,13 @@ def test_update_output_names_no_implementation_detail(capsys):
 
 def test_hook_never_registers_a_completion_that_does_not_exist(tmp_path):
     """Registering a name zsh cannot resolve makes every Tab print
-    "command not found: _bot_box" — worse than having no completion at all."""
+    "command not found: _agent_box" — worse than having no completion at all."""
     hook = setup.shell_hook("zsh")
-    assert "$+functions[_bot_box]" in hook, "compdef must be guarded on the function"
+    assert "$+functions[_agent_box]" in hook, "compdef must be guarded on the function"
 
     # Sabotage the definition; the guard must then decline to register.
-    broken = hook.replace("_bot_box() {", "_bot_box_DISABLED() {", 1)
-    script = broken + '\nprint "registered=${+functions[_bot_box]}"\n'
+    broken = hook.replace("_agent_box() {", "_agent_box_DISABLED() {", 1)
+    script = broken + '\nprint "registered=${+functions[_agent_box]}"\n'
     proc = subprocess.run(["zsh", "-f", "-c", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     assert "registered=0" in proc.stdout
@@ -202,7 +202,7 @@ def test_hook_never_registers_a_completion_that_does_not_exist(tmp_path):
 def test_hook_defers_when_compinit_has_not_run(tmp_path):
     """An rc file may source us before compinit; that must not lose completion."""
     hook = setup.shell_hook("zsh")
-    script = hook + '\nprint "deferred=${+functions[_bot_box_register]}"\n'
+    script = hook + '\nprint "deferred=${+functions[_agent_box_register]}"\n'
     # -f means no compinit, so compdef is undefined at eval time.
     proc = subprocess.run(["zsh", "-f", "-c", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
@@ -212,9 +212,9 @@ def test_hook_defers_when_compinit_has_not_run(tmp_path):
 def test_hook_registers_immediately_when_compinit_has_run():
     hook = setup.shell_hook("zsh")
     script = (
-        "autoload -Uz compinit && compinit -u -d /tmp/_bb_zcd_test\n"
+        "autoload -Uz compinit && compinit -u -d /tmp/_ab_zcd_test\n"
         + hook
-        + '\nprint "bound=$(( ${+_comps[bb]} ))"\n'
+        + '\nprint "bound=$(( ${+_comps[ab]} ))"\n'
     )
     proc = subprocess.run(["zsh", "-f", "-c", script], capture_output=True, text=True)
     assert "bound=1" in proc.stdout, proc.stdout + proc.stderr
@@ -222,7 +222,7 @@ def test_hook_registers_immediately_when_compinit_has_run():
 
 def test_gold_contents_trims_a_crowded_golden():
     """One golden with many entries must not push the other columns off screen."""
-    from bot_box import ui
+    from agent_box import ui
 
     assert ui._contents([]).plain == "empty"
     assert ui._contents(["a", "b"]).plain == "a, b"

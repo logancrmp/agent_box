@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from bot_box import config, gitinfo, goldens
+from agent_box import config, gitinfo, goldens
 
 
 def test_url_detection():
@@ -89,7 +89,7 @@ def test_remove_refuses_a_nested_path(golden):
 
 
 def test_removing_from_a_golden_does_not_touch_existing_boxes(golden):
-    from bot_box import boxes
+    from agent_box import boxes
 
     box = boxes.create("b", "src")
     goldens.remove_item(goldens.load("src"), "repo")

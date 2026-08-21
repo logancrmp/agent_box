@@ -1,16 +1,16 @@
-# Completion for bot_box.
+# Completion for agent_box.
 #
 # Candidate names come from a glob over the registry directories themselves — the
 # same directories that define what exists — so no Python process is spawned and
 # there is no index file that can drift.
 
-_bb_root() {
-  local f="${XDG_CONFIG_HOME:-$HOME/.config}/bot_box/root"
+_ab_root() {
+  local f="${XDG_CONFIG_HOME:-$HOME/.config}/agent_box/root"
   [[ -r "$f" ]] && print -r -- "${$(<$f)%%$'\n'*}"
 }
 
-_bb_names() {   # $1: boxes | archive | goldens | trash
-  local root; root="$(_bb_root)" || return
+_ab_names() {   # $1: boxes | archive | goldens | trash
+  local root; root="$(_ab_root)" || return
   [[ -n "$root" ]] || return
   case "$1" in
     goldens) print -l -- ${${(f)"$(print -l -- $root/goldens/golden_*(N:t))"}#golden_} ;;
@@ -18,12 +18,12 @@ _bb_names() {   # $1: boxes | archive | goldens | trash
   esac
 }
 
-_bb_open()     { local -a n; n=(${(f)"$(_bb_names boxes)"});    _describe 'open box' n }
-_bb_archived() { local -a n; n=(${(f)"$(_bb_names archive)"});  _describe 'archived box' n }
-_bb_any_box()  { local -a n; n=(${(f)"$(_bb_names boxes)"} ${(f)"$(_bb_names archive)"}); _describe 'box' n }
-_bb_goldens()  { local -a n; n=(${(f)"$(_bb_names goldens)"});  _describe 'golden' n }
+_ab_open()     { local -a n; n=(${(f)"$(_ab_names boxes)"});    _describe 'open box' n }
+_ab_archived() { local -a n; n=(${(f)"$(_ab_names archive)"});  _describe 'archived box' n }
+_ab_any_box()  { local -a n; n=(${(f)"$(_ab_names boxes)"} ${(f)"$(_ab_names archive)"}); _describe 'box' n }
+_ab_goldens()  { local -a n; n=(${(f)"$(_ab_names goldens)"});  _describe 'golden' n }
 
-_bot_box() {
+_agent_box() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
 
@@ -42,7 +42,7 @@ _bot_box() {
     'path:print a box directory'
     'setup:create the store and install shell integration'
     'doctor:check the installation'
-    'update:upgrade bot_box'
+    'update:upgrade agent_box'
     'reaper:inspect or drain the delete queue'
     'shell-init:print the shell function'
     'completions:print this completion function'
@@ -55,22 +55,22 @@ _bot_box() {
     '*:: :->args' && return 0
 
   case $state in
-    command) _describe -t commands 'bot_box command' commands ;;
+    command) _describe -t commands 'agent_box command' commands ;;
     args)
       case $words[1] in
         resume|close)
-          _arguments '1: :_bb_open' '(-y --yes)'{-y,--yes}'[skip confirmation]'
+          _arguments '1: :_ab_open' '(-y --yes)'{-y,--yes}'[skip confirmation]'
           ;;
-        cd)       _arguments '1: :_bb_any_box' ;;
-        edit)     _arguments '1: :_bb_any_box' ;;
-        restore)  _arguments '1: :_bb_archived' ;;
-        path)     _arguments '1: :_bb_any_box' ;;
-        delete)   _arguments '*: :_bb_any_box' '(-y --yes)'{-y,--yes}'[skip confirmation]' ;;
-        sync)     _arguments '1: :_bb_goldens' ;;
+        cd)       _arguments '1: :_ab_any_box' ;;
+        edit)     _arguments '1: :_ab_any_box' ;;
+        restore)  _arguments '1: :_ab_archived' ;;
+        path)     _arguments '1: :_ab_any_box' ;;
+        delete)   _arguments '*: :_ab_any_box' '(-y --yes)'{-y,--yes}'[skip confirmation]' ;;
+        sync)     _arguments '1: :_ab_goldens' ;;
         new)
           _arguments \
             '1:new box name:' \
-            '(-g --golden)'{-g,--golden}'[golden to snapshot]: :_bb_goldens' \
+            '(-g --golden)'{-g,--golden}'[golden to snapshot]: :_ab_goldens' \
             '--no-sync[skip syncing the golden first]' \
             '--no-launch[create without starting a session]'
           ;;
@@ -93,12 +93,12 @@ _bot_box() {
             gargs)
               case $words[1] in
                 modify)
-                  _arguments '1: :_bb_goldens' \
+                  _arguments '1: :_ab_goldens' \
                     '*'{-a,--add}'[copy a path or clone a URL]:path or URL:_files' \
                     '*'{-r,--rm}'[remove a top-level item]:item:'
                   ;;
-                path|rm)        _arguments '1: :_bb_goldens' ;;
-                rename)         _arguments '1: :_bb_goldens' '2:new name:' ;;
+                path|rm)        _arguments '1: :_ab_goldens' ;;
+                rename)         _arguments '1: :_ab_goldens' '2:new name:' ;;
                 new)
                   _arguments '1:new golden name:' \
                     '*'{-a,--add}'[copy a path or clone a URL]:path or URL:_files'

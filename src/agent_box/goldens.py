@@ -13,8 +13,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bot_box import btrfs, config, gitinfo, locks, memory, meta, reaper, registry, sandbox
-from bot_box.errors import BotBoxError
+from agent_box import btrfs, config, gitinfo, locks, memory, meta, reaper, registry, sandbox
+from agent_box.errors import AgentBoxError
 
 
 @dataclass
@@ -137,7 +137,7 @@ def remove_item(golden: Golden, item_name: str) -> tuple[bool, str]:
 
     This cannot be queued to the reaper: a golden is its own subvolume, so moving an
     item out of it into trash/ fails with EXDEV (§2.0). It is the one operation in
-    bot_box that can take seconds, and blocking is the correct behaviour — when the
+    agent_box that can take seconds, and blocking is the correct behaviour — when the
     command returns, the golden really is what it claims to be.
     """
     target = golden.path / item_name
@@ -194,7 +194,7 @@ def sync(golden: Golden) -> list[tuple[str, bool, str]]:
 
 
 def boxes_from(golden_name: str) -> list[str]:
-    from bot_box import boxes as boxes_mod
+    from agent_box import boxes as boxes_mod
 
     return [b.name for b in boxes_mod.all_boxes() if b.golden == golden_name]
 

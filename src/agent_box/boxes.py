@@ -13,8 +13,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from bot_box import btrfs, config, gitinfo, locks, memory, meta, reaper, registry, sandbox
-from bot_box.errors import BotBoxError, SessionLive
+from agent_box import btrfs, config, gitinfo, locks, memory, meta, reaper, registry, sandbox
+from agent_box.errors import AgentBoxError, SessionLive
 
 @dataclass
 class Box:
@@ -79,12 +79,12 @@ def write_box_md(name: str, golden: str) -> Path:
     path = config.box_state_dir(name) / "BOX.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        f"""# You are working inside bot_box `{name}`
+        f"""# You are working inside agent_box `{name}`
 
 This directory is a disposable btrfs snapshot of the golden `{golden}`.
 
 - Everything you need is inside this directory. Work here freely.
-- Do not attempt to reach other boxes, the goldens, or bot_box's own state. They are
+- Do not attempt to reach other boxes, the goldens, or agent_box's own state. They are
   not present in your filesystem namespace, and trying wastes your turn.
 - The golden is the pristine source for future boxes. It is not yours to edit.
 - This box is disposable; the memory you save is not. Durable knowledge belongs in

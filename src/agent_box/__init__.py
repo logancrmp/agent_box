@@ -1,4 +1,4 @@
-"""bot_box — parallel, isolated agentic workspaces backed by btrfs snapshots."""
+"""agent_box — parallel, isolated agentic workspaces backed by btrfs snapshots."""
 from __future__ import annotations
 
 import subprocess
@@ -42,7 +42,7 @@ def _live_commit() -> tuple[str, str]:
 def _stamped_commit() -> tuple[str, str]:
     """What the wheel was built from, written by the build hook."""
     try:
-        from bot_box import _build_info
+        from agent_box import _build_info
     except ImportError:
         return "", ""
     return getattr(_build_info, "COMMIT", ""), getattr(_build_info, "COMMIT_DATE", "")

@@ -1,6 +1,6 @@
 """stdout carries one machine value; everything a human reads goes to stderr.
 
-The `bb` shell function runs `bot_box new` and `bot_box path` inside `$(...)`, so
+The `ab` shell function runs `agent_box new` and `agent_box path` inside `$(...)`, so
 anything written to stdout becomes the value the shell acts on. A prompt drawn there
 is both invisible to the user and swallowed into that value — which is exactly how a
 picker once became a box name.
@@ -67,7 +67,7 @@ def _run_with_stdout_captured(script: str, keys: list[bytes],
 
 def test_picker_draws_on_the_terminal_not_into_captured_stdout():
     script = (
-        "from bot_box import interactive\n"
+        "from agent_box import interactive\n"
         "answer = interactive.select('Golden', ['endjinn', 'tools'])\n"
         "print(answer)\n"
     )
@@ -83,7 +83,7 @@ def test_picker_draws_on_the_terminal_not_into_captured_stdout():
 
 def test_confirm_also_stays_off_stdout():
     script = (
-        "from bot_box import interactive\n"
+        "from agent_box import interactive\n"
         "print('YES' if interactive.confirm('Sync first?', default=True) else 'NO')\n"
     )
     captured, terminal = _run_with_stdout_captured(script, [b"\r"])
@@ -94,7 +94,7 @@ def test_confirm_also_stays_off_stdout():
 
 def test_ui_output_never_reaches_stdout():
     script = (
-        "from bot_box import ui\n"
+        "from agent_box import ui\n"
         "ui.ok('created'); ui.warn('careful'); ui.info('note'); ui.step('working')\n"
         "print('THE-ONLY-STDOUT-LINE')\n"
     )
@@ -105,7 +105,7 @@ def test_ui_output_never_reaches_stdout():
 def test_new_rejects_bad_names_in_the_prompt_and_never_returns_one():
     """The prompt must not let an empty or taken name through to stdout."""
     script = (
-        "from bot_box import config, registry, interactive\n"
+        "from agent_box import config, registry, interactive\n"
         "from pathlib import Path\n"
         "import sys\n"
         "taken = {'nope'}\n"

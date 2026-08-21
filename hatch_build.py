@@ -16,7 +16,7 @@ from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-GENERATED = Path("src/bot_box/_build_info.py")
+GENERATED = Path("src/agent_box/_build_info.py")
 
 
 def _git(root: str, *args: str) -> str:
@@ -51,7 +51,7 @@ class CustomBuildHook(BuildHookInterface):
             f'COMMIT = {commit!r}\n'
             f'COMMIT_DATE = {date!r}\n'
         )
-        build_data.setdefault("force_include", {})[str(target)] = "bot_box/_build_info.py"
+        build_data.setdefault("force_include", {})[str(target)] = "agent_box/_build_info.py"
 
     def clean(self, versions: list[str]) -> None:
         target = Path(self.root) / GENERATED

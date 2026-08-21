@@ -1,13 +1,13 @@
 """What the CLI does when you give it the least to go on.
 
-A bare `bb` lists rather than prints help, and `bb cd` hands the shell function one
+A bare `ab` lists rather than prints help, and `ab cd` hands the shell function one
 path and nothing else — the same stdout contract `new` and `path` live under.
 """
 from __future__ import annotations
 
 from click.testing import CliRunner
 
-from bot_box import boxes, cli
+from agent_box import boxes, cli
 
 
 def test_bare_invocation_lists_instead_of_printing_help(store, golden):

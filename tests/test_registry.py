@@ -1,8 +1,8 @@
 """The name registry — the rules that keep boxes from colliding."""
 import pytest
 
-from bot_box import boxes, config, goldens, registry
-from bot_box.errors import NameTaken
+from agent_box import boxes, config, goldens, registry
+from agent_box.errors import NameTaken
 
 
 def test_name_grammar():
@@ -45,13 +45,13 @@ def test_name_held_until_reaped(golden):
         registry.assert_available("gone")
     assert "reaper" in str(excinfo.value)
 
-    from bot_box import reaper
+    from agent_box import reaper
     reaper.run()
     registry.assert_available("gone")   # freed by the final rmdir
 
 
 def test_name_error_explains_every_rejection(golden):
-    from bot_box import boxes
+    from agent_box import boxes
 
     boxes.create("taken", "src")
     assert registry.name_error("") == "a name is required"

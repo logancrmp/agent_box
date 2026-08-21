@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from bot_box import boxes, btrfs, config, goldens, registry
-from bot_box.errors import BotBoxError
+from agent_box import boxes, btrfs, config, goldens, registry
+from agent_box.errors import AgentBoxError
 
 
 def test_new_is_a_snapshot(golden):
@@ -43,7 +43,7 @@ def test_restore_returns_to_the_original_path(golden):
 
 def test_close_resets_the_idle_clock(golden):
     boxes.create("work", "src")
-    from bot_box import meta
+    from agent_box import meta
     path = config.box_state_dir("work") / "meta.toml"
     meta.update(path, meta.BOX_DEFAULTS, last_accessed_at=1)
     boxes.close("work")
@@ -66,7 +66,7 @@ def test_delete_of_archived_box_clears_readonly_first(golden):
 
 
 def test_stale_detection_ignores_created_only_boxes(golden):
-    from bot_box import meta
+    from agent_box import meta
     boxes.create("old", "src")
     path = config.box_state_dir("old") / "meta.toml"
     meta.update(path, meta.BOX_DEFAULTS,
@@ -77,7 +77,7 @@ def test_stale_detection_ignores_created_only_boxes(golden):
 
 def test_first_launch_creates_the_session_and_later_ones_resume_it(golden):
     """`--session-id` creates and refuses a duplicate; `--resume` reattaches."""
-    from bot_box import sandbox
+    from agent_box import sandbox
 
     box = boxes.create("work", "src")
     session_id = box.meta["session_id"]
@@ -102,7 +102,7 @@ def test_every_launch_turns_bypass_mode_on(golden):
     `claude` is commonly an rc-file alias carrying this flag; `execvpe` runs the
     binary, so the alias never fires and the flag has to be in the argv.
     """
-    from bot_box import sandbox
+    from agent_box import sandbox
 
     box = boxes.create("work", "src")
     argv, _, _ = boxes.resume_argv("work")
@@ -120,7 +120,7 @@ def test_every_launch_turns_bypass_mode_on(golden):
 
 def test_an_empty_transcript_is_treated_as_no_session(golden):
     """A zero-byte file would make --resume fail; start fresh instead."""
-    from bot_box import sandbox
+    from agent_box import sandbox
 
     box = boxes.create("work", "src")
     transcript = sandbox.transcript_path("work", box.meta["session_id"])
@@ -134,7 +134,7 @@ def test_an_empty_transcript_is_treated_as_no_session(golden):
 def test_the_session_survives_an_archive_round_trip(golden):
     """close/restore must return the box to the same path, or the slug changes and
     Claude Code cannot find the conversation."""
-    from bot_box import sandbox
+    from agent_box import sandbox
 
     box = boxes.create("work", "src")
     before = sandbox.transcript_path("work", box.meta["session_id"])

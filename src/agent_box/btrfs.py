@@ -1,4 +1,4 @@
-"""The btrfs operations bot_box needs, and the traps that come with them.
+"""The btrfs operations agent_box needs, and the traps that come with them.
 
 Everything here is unprivileged (§3.0). Three measured behaviours are encoded as
 guard rails rather than comments, because each one fails silently otherwise:
@@ -17,7 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from bot_box.errors import BotBoxError, UnsupportedSubstrate
+from agent_box.errors import AgentBoxError, UnsupportedSubstrate
 
 #: A btrfs subvolume root always has inode 256. This is how we detect one without
 #: `btrfs subvolume list`, which requires root.
@@ -27,7 +27,7 @@ SUBVOL_INODE = 256
 def _run(argv: list[str], check: bool = True) -> subprocess.CompletedProcess:
     proc = subprocess.run(argv, capture_output=True, text=True)
     if check and proc.returncode != 0:
-        raise BotBoxError(
+        raise AgentBoxError(
             f"{' '.join(argv[:3])} failed: {(proc.stderr or proc.stdout).strip().splitlines()[-1:] or ['']}"[:300]
         )
     return proc
@@ -55,7 +55,7 @@ def device_id(path: Path) -> int:
 
 def create_subvolume(path: Path) -> None:
     if path.exists():
-        raise BotBoxError(f"{path} already exists")
+        raise AgentBoxError(f"{path} already exists")
     if not is_btrfs(path.parent):
         raise UnsupportedSubstrate(f"{path.parent} is not btrfs")
     _run(["btrfs", "subvolume", "create", str(path)])
@@ -68,7 +68,7 @@ def snapshot(src: Path, dst: Path, readonly: bool = False) -> None:
     the existence check here is load-bearing, not defensive politeness.
     """
     if dst.exists():
-        raise BotBoxError(
+        raise AgentBoxError(
             f"{dst} already exists",
             hint="btrfs would nest the snapshot inside it rather than fail",
         )
@@ -95,7 +95,7 @@ def move(src: Path, dst: Path) -> None:
     read-only subvolume cannot be renamed at all.
     """
     if dst.exists():
-        raise BotBoxError(f"{dst} already exists")
+        raise AgentBoxError(f"{dst} already exists")
     was_ro = is_subvolume(src) and is_readonly(src)
     if was_ro:
         set_readonly(src, False)
@@ -105,7 +105,7 @@ def move(src: Path, dst: Path) -> None:
         if was_ro:
             set_readonly(src, True)
         if exc.errno == 18:  # EXDEV
-            raise BotBoxError(
+            raise AgentBoxError(
                 f"cannot move {src} to {dst}: they are in different subvolumes",
                 hint="only a subvolume's own name can be moved; its contents cannot leave it",
             ) from exc
@@ -141,7 +141,7 @@ def delete_tree(path: Path) -> None:
     try:
         path.rmdir()
     except OSError as exc:
-        raise BotBoxError(f"could not remove {path}: {exc.strerror}") from exc
+        raise AgentBoxError(f"could not remove {path}: {exc.strerror}") from exc
 
 
 def exclusive_bytes(path: Path) -> int | None:

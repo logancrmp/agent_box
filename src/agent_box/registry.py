@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-from bot_box import config, locks
-from bot_box.errors import NameTaken, NoSuchEntity
+from agent_box import config, locks
+from agent_box.errors import NameTaken, NoSuchEntity
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -76,7 +76,7 @@ def find(name: str, kind: str | None = None, states: tuple[str, ...] | None = No
             continue
         return entity
     what = kind or "box or golden"
-    raise NoSuchEntity(f"no {what} named {name!r}", hint="`bb ls` shows what exists")
+    raise NoSuchEntity(f"no {what} named {name!r}", hint="`ab ls` shows what exists")
 
 
 def validate_name(name: str) -> None:

@@ -1,6 +1,6 @@
-"""The bot_box command line.
+"""The agent_box command line.
 
-Two output rules hold everywhere, because the `bb` shell function depends on them:
+Two output rules hold everywhere, because the `ab` shell function depends on them:
 every human-facing byte goes to **stderr**, and stdout carries only the one machine
 value a command promises (a name, a path, or JSON).
 """
@@ -15,18 +15,18 @@ from pathlib import Path
 
 import click
 
-from bot_box import (
+from agent_box import (
     btrfs, config, gitinfo, interactive, memory, meta, reaper, registry,
     sandbox, ui,
 )
-from bot_box import boxes as boxes_mod
-from bot_box import goldens as goldens_mod
-from bot_box import setup as setup_mod
-from bot_box import version_line
-from bot_box.errors import BotBoxError
+from agent_box import boxes as boxes_mod
+from agent_box import goldens as goldens_mod
+from agent_box import setup as setup_mod
+from agent_box import version_line
+from agent_box.errors import AgentBoxError
 
 
-def _fail(exc: BotBoxError) -> None:
+def _fail(exc: AgentBoxError) -> None:
     ui.error(str(exc), exc.hint)
     raise SystemExit(1)
 
@@ -40,11 +40,11 @@ class Group(click.Group):
 
 @click.group(cls=Group, invoke_without_command=True, no_args_is_help=False,
              context_settings={"help_option_names": ["-h", "--help"]})
-@click.version_option(version_line(), prog_name="bot_box")
+@click.version_option(version_line(), prog_name="agent_box")
 @click.pass_context
 def main(ctx: click.Context) -> None:
     """Parallel, isolated agentic workspaces backed by btrfs snapshots."""
-    # A bare `bb` is a glance at the store, not a request for documentation: what
+    # A bare `ab` is a glance at the store, not a request for documentation: what
     # exists is the thing you want to see, and `-h` is right there when it isn't.
     if ctx.invoked_subcommand is None:
         ctx.invoke(ls_cmd)
@@ -63,7 +63,7 @@ def new(name, golden, no_sync, no_launch, print_name):
     try:
         available = goldens_mod.all_goldens()
         if not available:
-            raise BotBoxError("no goldens yet", hint="`bb gold new` to make one")
+            raise AgentBoxError("no goldens yet", hint="`ab gold new` to make one")
 
         if not golden:
             if len(available) == 1:
@@ -107,8 +107,8 @@ def new(name, golden, no_sync, no_launch, print_name):
         if print_name:
             click.echo(name)
         if no_launch:
-            ui.info(f"not launching; `bb resume {name}` when ready")
-    except BotBoxError as exc:
+            ui.info(f"not launching; `ab resume {name}` when ready")
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -120,7 +120,7 @@ def resume(name):
         if not name:
             open_boxes = [b for b in boxes_mod.all_boxes(states=("open",))]
             if not open_boxes:
-                raise BotBoxError("no open boxes", hint="`bb new` to make one")
+                raise AgentBoxError("no open boxes", hint="`ab new` to make one")
             import questionary
             choices = [
                 questionary.Choice(
@@ -135,9 +135,9 @@ def resume(name):
         # Refusing here rather than in the shell wrapper keeps the rule in one place.
         for entity in registry.scan():
             if entity.name == name and entity.state == "archived":
-                raise BotBoxError(
+                raise AgentBoxError(
                     f"box {name!r} is archived and cannot be resumed",
-                    hint=f"`bb restore {name}` first",
+                    hint=f"`ab restore {name}` first",
                 )
 
         continuing = boxes_mod.session_started(name)
@@ -148,13 +148,13 @@ def resume(name):
 
         if Path.cwd() != path:
             ui.info(f"session runs in {path}")
-            ui.info("your shell stays put — use `bb resume` (not `bot_box`) to move it")
+            ui.info("your shell stays put — use `ab resume` (not `agent_box`) to move it")
 
         os.chdir(path)
         ui.set_terminal_title(name)                  # the tab reads as the box
         sys.stderr.flush()
         os.execvpe(argv[0], argv, env)               # we become claude; the lock rides along
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -165,7 +165,7 @@ def path(name):
     try:
         entity = registry.find(name, kind="box", states=("open", "archived"))
         click.echo(str(entity.path))
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -174,8 +174,8 @@ def path(name):
 def cd_cmd(name):
     """Move your shell to a box's directory.
 
-    Only the `bb` function can move a shell, so the work here is to print the path
-    and let it do the `cd`. Running `bot_box cd` directly can only tell you where
+    Only the `ab` function can move a shell, so the work here is to print the path
+    and let it do the `cd`. Running `agent_box cd` directly can only tell you where
     the box is.
     """
     try:
@@ -186,11 +186,11 @@ def cd_cmd(name):
         # A tty on stdout means no `$(...)` is reading this, so no shell is going to
         # move — say so rather than looking like it worked.
         if sys.stdout.isatty():
-            ui.warn("your shell stays put — use `bb cd` (not `bot_box cd`) to move it")
+            ui.warn("your shell stays put — use `ab cd` (not `agent_box cd`) to move it")
         elif entity.state == "archived":
             ui.info(f"{name} is archived and read-only")
         click.echo(str(entity.path))
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -199,7 +199,7 @@ def cd_cmd(name):
 def edit_cmd(name):
     """Open a box in your editor.
 
-    Runs your own script at ~/.config/bot_box/editor with the box directory as its
+    Runs your own script at ~/.config/agent_box/editor with the box directory as its
     only argument. The first run writes a default that opens Sublime Text; edit it
     for any other editor.
     """
@@ -213,18 +213,18 @@ def edit_cmd(name):
             ui.info(f"wrote a default editor script at {script}")
             ui.info("edit it to use something other than Sublime Text")
         if entity.state == "archived":
-            ui.warn(f"{name} is archived and read-only — `bb restore {name}` to edit it")
+            ui.warn(f"{name} is archived and read-only — `ab restore {name}` to edit it")
         proc = subprocess.run([str(script), str(entity.path)])
         if proc.returncode != 0:
-            raise BotBoxError(f"{script} exited {proc.returncode}")
+            raise AgentBoxError(f"{script} exited {proc.returncode}")
         ui.ok(f"opened {name}")
     except PermissionError as exc:
-        _fail(BotBoxError(f"{config.editor_script()} is not executable",
+        _fail(AgentBoxError(f"{config.editor_script()} is not executable",
                           hint=f"chmod +x {config.editor_script()}"))
     except FileNotFoundError as exc:
-        _fail(BotBoxError(f"editor script failed: {exc}",
+        _fail(AgentBoxError(f"editor script failed: {exc}",
                           hint=f"check the command inside {config.editor_script()}"))
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -253,8 +253,8 @@ def close(name, yes):
 
         boxes_mod.close(name)
         ui.ok(f"{name} archived and made read-only")
-        ui.info(f"`bb restore {name}` to bring it back")
-    except BotBoxError as exc:
+        ui.info(f"`ab restore {name}` to bring it back")
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -268,8 +268,8 @@ def restore(name):
             return
         boxes_mod.restore(name)
         ui.ok(f"{name} restored")
-        ui.info(f"`bb resume {name}` to enter it")
-    except BotBoxError as exc:
+        ui.info(f"`ab resume {name}` to enter it")
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -292,14 +292,14 @@ def delete(names, yes):
                 continue
             boxes_mod.delete(name)
             ui.ok(f"{name} deleted — reaper is freeing the space")
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
 def _pick_box(states, prompt):
     candidates = boxes_mod.all_boxes(states=states)
     if not candidates:
-        raise BotBoxError(f"no {'/'.join(states)} boxes")
+        raise AgentBoxError(f"no {'/'.join(states)} boxes")
     import questionary
     choices = [
         questionary.Choice(title=f"{b.name:<24} {b.golden:<12} {b.state}", value=b.name)
@@ -323,7 +323,7 @@ def ls_cmd(as_json, long_):
         ui.render_listing(golden_rows, box_rows, len(reaper.pending()),
                           reaper.is_running(), config.STALE_AFTER_DAYS)
         _maybe_housekeeping()
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -437,7 +437,7 @@ def gold_new(name, specs):
             _apply_specs(obj, specs)
         else:
             _add_item_loop(obj)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -476,14 +476,14 @@ def gold_modify(name, specs, removals):
             _apply_specs(obj, specs, removals)
         else:
             _modify_loop(obj)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
 def _pick_golden(prompt: str):
     available = goldens_mod.all_goldens()
     if not available:
-        raise BotBoxError("no goldens yet", hint="`bb gold new` to make one")
+        raise AgentBoxError("no goldens yet", hint="`ab gold new` to make one")
     import questionary
     choices = [
         questionary.Choice(title=f"{g.name:<18} {len(g.items)} items, {len(g.repos)} repos",
@@ -507,7 +507,7 @@ def _add_item_loop(obj) -> None:
     import questionary
 
     if not interactive.interactive_possible():
-        ui.info(f"not a terminal — add items later with `bb gold modify {obj.name}`")
+        ui.info(f"not a terminal — add items later with `ab gold modify {obj.name}`")
         return
 
     while True:
@@ -632,7 +632,7 @@ def gold_ls():
         for row in rows:
             ui.out.print(f"  [bold]{row['name']}[/bold]  [dim]{row['repos']} repos, "
                          f"synced {ui.ago(row['last_synced'])}, {row['boxes']} boxes[/dim]")
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -642,7 +642,7 @@ def gold_path_cmd(name):
     """Print a golden's directory, for editing it directly."""
     try:
         click.echo(str(registry.find(name, kind="golden", states=("golden",)).path))
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -675,7 +675,7 @@ def gold_rm(name, yes):
         ui.ok(f"golden {name} deleted — reaper is freeing the space")
         if count and not drop_memory:
             ui.info(f"shared memory kept at {config.golden_memory_dir(name)}")
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -687,7 +687,7 @@ def gold_rename(old, new):
     try:
         goldens_mod.rename(old, new)
         ui.ok(f"golden {old} → {new}")
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -698,10 +698,10 @@ def sync_cmd(name):
     try:
         targets = [goldens_mod.load(name)] if name else goldens_mod.all_goldens()
         if not targets:
-            raise BotBoxError("no goldens to sync")
+            raise AgentBoxError("no goldens to sync")
         for obj in targets:
             _do_sync(obj)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -736,7 +736,7 @@ def reaper_status():
         ui.info(f"{len(waiting)} pending, reaper {'running' if running else 'idle'}")
         for path in waiting:
             ui.out.print(f"    [dim]{path.name}[/dim]")
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -746,7 +746,7 @@ def reaper_drain():
     try:
         count = reaper.run()
         ui.ok(f"reaped {count} entries" if count else "nothing to do")
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -760,16 +760,16 @@ def setup_cmd(root_opt, no_shell):
     """Create the store and install shell integration."""
     try:
         ui.out.print()
-        ui.out.print("[bold]bot_box setup[/bold]")
+        ui.out.print("[bold]agent_box setup[/bold]")
 
         blockers = [c for c in setup_mod.run_checks() if c.fatal and not c.ok
                     and c.name != "store"]
         if blockers:
             for check in blockers:
                 ui.error(f"{check.name}: {check.detail}")
-            raise BotBoxError(
+            raise AgentBoxError(
                 "missing prerequisites",
-                hint="bot_box will not run sessions without bwrap — install it rather "
+                hint="agent_box will not run sessions without bwrap — install it rather "
                      "than falling back to weaker isolation",
             )
 
@@ -783,8 +783,8 @@ def setup_cmd(root_opt, no_shell):
             if not target:
                 options = setup_mod.candidate_roots()
                 if not options:
-                    raise BotBoxError("no writable btrfs location found",
-                                      hint="bot_box needs btrfs for snapshots")
+                    raise AgentBoxError("no writable btrfs location found",
+                                      hint="agent_box needs btrfs for snapshots")
                 import questionary
                 choices = [questionary.Choice(title=str(p), value=str(p)) for p in options]
                 picked = interactive.select("Where should the store live?", choices)
@@ -803,7 +803,7 @@ def setup_cmd(root_opt, no_shell):
             changed, detail = setup_mod.install_zshrc()
             (ui.ok if changed else ui.info)(f"~/.zshrc: {detail}")
             ui.ok("completions: inlined by the shell hook")
-            ui.info("open a new shell (or `exec zsh`) to pick up `bb`")
+            ui.info("open a new shell (or `exec zsh`) to pick up `ab`")
 
         if not goldens_mod.all_goldens() and interactive.interactive_possible():
             if interactive.confirm("Create your first golden now?", default=True):
@@ -814,8 +814,8 @@ def setup_cmd(root_opt, no_shell):
                     _add_item_loop(obj)
 
         ui.out.print()
-        ui.info("`bb doctor` to verify, `bb new` to make a box")
-    except BotBoxError as exc:
+        ui.info("`ab doctor` to verify, `ab new` to make a box")
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -839,23 +839,23 @@ def doctor_cmd(do_fix):
                 ui.ok(action)
         ui.out.print()
         if problems and not do_fix:
-            ui.info("`bb doctor --fix` repairs metadata, memory links and deny policies")
+            ui.info("`ab doctor --fix` repairs metadata, memory links and deny policies")
         raise SystemExit(1 if problems else 0)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
 @main.command(name="update")
 def update_cmd():
-    """Upgrade bot_box to the latest published version."""
+    """Upgrade agent_box to the latest published version."""
     try:
         if reaper.pending():
-            raise BotBoxError("a reap is still in progress",
-                              hint="`bb reaper status`, then try again")
+            raise AgentBoxError("a reap is still in progress",
+                              hint="`ab reaper status`, then try again")
         before, before_date = setup_mod.installed_version()
         ui.update_current(before, before_date)
 
-        # How it is fetched is bot_box's business, not the reader's — an update is an
+        # How it is fetched is agent_box's business, not the reader's — an update is an
         # update, whatever pipx has to do underneath to make one happen.
         with ui.working("Checking for a newer version…"):
             ok, detail = setup_mod.upgrade()
@@ -869,7 +869,7 @@ def update_cmd():
             ui.update_unchanged()
         else:
             ui.update_changed(before, before_date, after, after_date)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -879,7 +879,7 @@ def shell_init_cmd(shell):
     """Print the shell function to eval from your rc file."""
     try:
         click.echo(setup_mod.shell_hook(shell), nl=False)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 
@@ -889,7 +889,7 @@ def completions_cmd(shell):
     """Print the zsh completion function."""
     try:
         click.echo(setup_mod.completion_file(shell), nl=False)
-    except BotBoxError as exc:
+    except AgentBoxError as exc:
         _fail(exc)
 
 

@@ -5,8 +5,8 @@ disposable precisely so nothing valuable lives only inside it. Only ``memory/`` 
 shared — transcripts stay per box, so what crosses between boxes is distilled
 knowledge, not raw history.
 
-The store lives under ~/.claude rather than $BB_ROOT because the bwrap namespace
-mounts a tmpfs over $BB_ROOT: a store kept there would be invisible from inside the
+The store lives under ~/.claude rather than $AB_ROOT because the bwrap namespace
+mounts a tmpfs over $AB_ROOT: a store kept there would be invisible from inside the
 box. ~/.claude is on the host bind and stays reachable.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import os
 import shutil
 from pathlib import Path
 
-from bot_box import config
+from agent_box import config
 
 
 def ensure_golden_store(golden: str) -> Path:

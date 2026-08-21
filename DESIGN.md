@@ -1,4 +1,4 @@
-# bot_box — Design Document
+# agent_box — Design Document
 
 Parallel, isolated agentic workspaces backed by btrfs snapshots.
 
@@ -15,14 +15,14 @@ with their reasoning; the few genuinely undecided items are in §14.
   read, write, or even see another box or the pristine source material.
 - Make the lifecycle (`new` → work → `close` → `delete`) cheap enough that the user
   never hesitates to create a box.
-- Zero-friction return: `bb resume foo` puts the shell *in* the box and reattaches the
+- Zero-friction return: `ab resume foo` puts the shell *in* the box and reattaches the
   conversation, from anywhere.
 
 ### Non-goals
 
 - Multi-user or multi-host operation.
 - Filesystems other than btrfs.
-- Protecting the *host* from a malicious agent. bot_box contains boxes from each other
+- Protecting the *host* from a malicious agent. agent_box contains boxes from each other
   and from the goldens. An agent still runs as the user, with the user's network and
   the user's credentials.
 
@@ -34,7 +34,7 @@ Every design choice below rests on these. They were tested, not assumed.
 
 ### 2.0 What btrfs gives us, and what a subvolume actually is
 
-bot_box is a thin layer over four btrfs behaviours. Everything else in this document is
+agent_box is a thin layer over four btrfs behaviours. Everything else in this document is
 plumbing around them.
 
 **btrfs is copy-on-write.** Modifying a file never overwrites the existing blocks: the
@@ -53,7 +53,7 @@ and not a directory:
 - The kernel gives each one an **anonymous device number**. `stat` reports a different
   `st_dev` for `/`, `/home` and every subvolume — even ones on the same partition. Any
   tool that detects a "filesystem boundary" by comparing `st_dev` sees a boundary here.
-  **This is the mechanism behind the git ceiling** (§2.2); it is not something bot_box
+  **This is the mechanism behind the git ceiling** (§2.2); it is not something agent_box
   arranges, it falls out of what a subvolume is.
 
 **A snapshot is a new subvolume that begins as a CoW clone of another.** Creating one
@@ -79,7 +79,7 @@ Since btrfs gives every subvolume its own `st_dev`, the layout has to be read ca
 **Only three kinds of thing are subvolumes** — the root, each golden, each box:
 
 ```
-$BB_ROOT/                 ◆ SUBVOLUME  st_dev=102     the root
+$AB_ROOT/                 ◆ SUBVOLUME  st_dev=102     the root
 ├── goldens/                plain dir  st_dev=102
 │   └── golden_endjinn/   ◆ SUBVOLUME  st_dev=103     a golden
 ├── boxes/                  plain dir  st_dev=102
@@ -129,11 +129,11 @@ next to `trash/`, so deleting one is a rename and the reaper does the rest.
 
 So the mapping is direct:
 
-| btrfs behaviour | What bot_box does with it |
+| btrfs behaviour | What agent_box does with it |
 |---|---|
-| Snapshot | `bb new` — a box *is* a snapshot of a golden |
+| Snapshot | `ab new` — a box *is* a snapshot of a golden |
 | Distinct `st_dev` per subvolume | The git ceiling that stops a box seeing the golden's repos |
-| `ro` property | `bb close` / `bb restore` |
+| `ro` property | `ab close` / `ab restore` |
 | Shared extents | Why many boxes off one golden are nearly free |
 | `btrfs filesystem du` exclusive bytes | The size column — what a box costs *beyond* its golden |
 
@@ -155,12 +155,12 @@ not recurse into them, §13).
 | `btrfs subvolume snapshot src dst` where `dst` **already exists** | ⚠️ **does not fail.** It creates the snapshot *inside* `dst`, named after the source — `boxes/box_a/golden_endjinn`. Snapshot is **not** an atomic test-and-set, and getting this wrong would silently nest a subvolume inside a live box |
 | Shell `mv dir trash/dir` where the target exists | ⚠️ **nests** — produces `trash/dir/dir`. Python's `os.rename` correctly refuses with `ENOTEMPTY` |
 | `os.mkdir` on an existing path | ✅ `FileExistsError` — a genuine atomic claim |
-| Renaming an item **out of a golden** into `$BB_ROOT/trash/` | ❌ **`EXDEV`, invalid cross-device link.** A golden is its own subvolume, so nothing can be moved out of it into the reaper's queue — item removal must delete in place (§3.9) |
+| Renaming an item **out of a golden** into `$AB_ROOT/trash/` | ❌ **`EXDEV`, invalid cross-device link.** A golden is its own subvolume, so nothing can be moved out of it into the reaper's queue — item removal must delete in place (§3.9) |
 | Renaming a subvolume between plain directories under the same parent subvolume | ✅ works, 0.8 ms |
 | Renaming a **read-only** subvolume | ❌ **`EROFS`.** `ro` must be cleared before any move and set only after — this fixes the operation order in §7.4 and §10 |
 | `btrfs property set <sv> ro true/false` unprivileged | ✅ works in both directions |
 | An `flock` held across `execvp` with `FD_CLOEXEC` cleared | ✅ still held by the exec-ed process; released by the kernel on exit. This is the whole of §3.6 |
-| Snapshotting `$BB_ROOT` to capture everything inside it | ❌ nested subvolumes are **not** captured — boxes and goldens come out as empty directories. A whole-store snapshot is not a backup |
+| Snapshotting `$AB_ROOT` to capture everything inside it | ❌ nested subvolumes are **not** captured — boxes and goldens come out as empty directories. A whole-store snapshot is not a backup |
 
 Timings, 20 000 files / 79 MB subvolume:
 
@@ -198,7 +198,7 @@ Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
 | Are `Write(path)` rules honoured? | ❌ **No.** Claude Code warns: *"`Write(...)` is not matched by file permission checks — only `Edit(path)` rules are."* Use `Edit()` — it covers all file-editing tools. |
 | Can a deny rule be evaded from Bash? | ❌ **Trivially.** `D=$(printf "%s" "/path"); cat "$D/file"` read a denied file. Deny rules are static analysis over the command string. |
 | Memory lives at `~/.claude/projects/<slug>/memory/` | ✅ confirmed on this machine, alongside the `<uuid>.jsonl` transcripts |
-| Slug rule for a working directory | `/` → `-`, `_` → `-`, leading `/` → `-`. `/home/logan/ai/bot_box` → `-home-logan-ai-bot-box`. **Lossy:** `a_b` and `a-b` produce the same slug |
+| Slug rule for a working directory | `/` → `-`, `_` → `-`, leading `/` → `-`. `/home/logan/ai/agent_box` → `-home-logan-ai-agent-box`. **Lossy:** `a_b` and `a-b` produce the same slug |
 | Does Claude Code follow a **symlinked** `memory/`? | ✅ **Yes, both directions.** Two working directories symlinked to one shared memory dir: one recalled a fact written before the session, the other *wrote* a new memory that landed in the shared dir and updated the shared `MEMORY.md`. Neither symlink was replaced by a real directory |
 | Does `--session-id <uuid>` resume an existing session? | ❌ **No.** It *creates* one and fails with `Session ID … is already in use` if that id exists. `--resume <uuid>` reattaches. The `<uuid>.jsonl` transcript in the project directory is the marker for which flag to use |
 | Is a `--settings` file **re-read mid-session**? | ❌ **No.** A live session was driven over `stream-json`; a deny rule added to its settings file between turns had no effect, and the same file blocked the read immediately in a fresh session. Settings bind at launch. |
@@ -216,9 +216,9 @@ running a real Claude Code session inside it:
 
 ```sh
 bwrap --dev-bind / /            \
-      --tmpfs   $BB_ROOT        \
-      --bind    $BB_ROOT/boxes/box_NAME $BB_ROOT/boxes/box_NAME \
-      --chdir   $BB_ROOT/boxes/box_NAME \
+      --tmpfs   $AB_ROOT        \
+      --bind    $AB_ROOT/boxes/box_NAME $AB_ROOT/boxes/box_NAME \
+      --chdir   $AB_ROOT/boxes/box_NAME \
       -- claude ...
 ```
 
@@ -229,8 +229,8 @@ the system (toolchains, `$HOME`, network) is untouched and normal.
 The overlay bind was verified in the same way, since §5 depends on it:
 
 ```sh
---tmpfs   $BB_ROOT
---ro-bind $BB_ROOT/overlay/CLAUDE.md $BB_ROOT/CLAUDE.md
+--tmpfs   $AB_ROOT
+--ro-bind $AB_ROOT/overlay/CLAUDE.md $AB_ROOT/CLAUDE.md
 ```
 
 bwrap creates the mountpoint on the fresh tmpfs by itself. Inside the namespace the file
@@ -246,7 +246,7 @@ the box, which is strictly better than protecting them with a deny rule.
 
 ## 3. Decisions
 
-### 3.0 bot_box never requires root — not even once.
+### 3.0 agent_box never requires root — not even once.
 
 This is a hard constraint, not a preference, and it is load-bearing for several
 choices below. Everything in the measured set works unprivileged: subvolume create,
@@ -262,21 +262,21 @@ Consequences, each recorded where it bites:
   mentioned once, in `doctor`, as a thing the user may choose to do — never prompted
   for, never required, never part of `setup`.
 - **No loop device**, which would need a privileged mount (§3.1).
-- `setup` prints any optional privileged command for the user to read and run; bot_box
+- `setup` prints any optional privileged command for the user to read and run; agent_box
   itself never shells out to `sudo`.
 
-### 3.1 No loop device. `$BB_ROOT` is a subvolume on the second NVMe.
+### 3.1 No loop device. `$AB_ROOT` is a subvolume on the second NVMe.
 
-**Recommended location: `/mnt/storage/bot_box`** (`/dev/nvme1n1p1`, 1.9 T, 3 G used,
+**Recommended location: `/mnt/storage/agent_box`** (`/dev/nvme1n1p1`, 1.9 T, 3 G used,
 already btrfs, already world-writable).
 
-bot_box occupies **exactly one directory** on that disk and never writes anything beside
+agent_box occupies **exactly one directory** on that disk and never writes anything beside
 it. `/mnt/storage` today holds `projects/`; after `setup` it holds `projects/` and
-`bot_box/`, and that is the entire footprint — every golden, box, archive, trash entry
-and state file lives *inside* `bot_box/`. The disk root is not littered, and removing
-bot_box entirely is one directory tree.
+`agent_box/`, and that is the entire footprint — every golden, box, archive, trash entry
+and state file lives *inside* `agent_box/`. The disk root is not littered, and removing
+agent_box entirely is one directory tree.
 
-Because `/mnt/storage` is `drwxrwxrwx`, `setup` chmods `$BB_ROOT` to `0700` on creation:
+Because `/mnt/storage` is `drwxrwxrwx`, `setup` chmods `$AB_ROOT` to `0700` on creation:
 the store holds working copies of everything the user is developing, and it should not
 be world-readable just because its parent happens to be.
 
@@ -314,16 +314,16 @@ that already happens in the background, and it is never prompted for.
 Both layers, not one instead of the other. They fail in different directions, which is
 the whole reason to keep both.
 
-**bubblewrap** builds a mount namespace at launch from three facts: `$BB_ROOT`, this
+**bubblewrap** builds a mount namespace at launch from three facts: `$AB_ROOT`, this
 box's path, and the read-only overlay files (§2.4). Siblings and goldens are *absent*,
-not denied. Because the namespace is constructed at launch and shows `$BB_ROOT` as a
+not denied. Because the namespace is constructed at launch and shows `$AB_ROOT` as a
 tmpfs containing only this box, a box created later is automatically invisible to an
 already-running session — the dynamic case needs no reconfiguration at all.
 
 **Generated deny rules** are a full, enumerated per-box policy — every sibling box,
 every archived box, every golden, and `state/` — regenerated on every `new`, `delete`,
 `close` and `restore` (§3.4). They are what protects a session that was *not* launched
-through `bb`: `cd`-ing into a box and running `claude` by hand gets no namespace, and
+through `ab`: `cd`-ing into a box and running `claude` by hand gets no namespace, and
 without the deny file that session can read everything.
 
 Neither is redundant:
@@ -342,14 +342,14 @@ that a running session picks up a newly created sibling. bwrap is what covers th
 which is precisely why both layers are here.
 
 The settings file lives on the host under `state/`, which the namespace hides. It is
-bound read-only into the namespace at a path outside `$BB_ROOT` and passed to
+bound read-only into the namespace at a path outside `$AB_ROOT` and passed to
 `--settings`, so the policy is readable by Claude Code at startup and physically
 unwritable from inside the box.
 
 ### 3.3 `resume` refuses archived boxes; `restore` brings them back.
 
-An archived box is a read-only snapshot. `bb resume archived-thing` fails with a clear
-message pointing at `bb restore`. `bb restore <name>` flips `ro=false`, moves
+An archived box is a read-only snapshot. `ab resume archived-thing` fails with a clear
+message pointing at `ab restore`. `ab restore <name>` flips `ro=false`, moves
 `archive/box_<name>` back to `boxes/box_<name>`, sets state `open`, and is then
 resumable.
 
@@ -363,7 +363,7 @@ never a rename.
 Three measured facts shape this (§2.3):
 
 1. A deny glob that covers the box's own path **blocks the box from reading itself**, so
-   a blanket `Read(//$BB_ROOT/boxes/**)` is unusable. Siblings must be enumerated.
+   a blanket `Read(//$AB_ROOT/boxes/**)` is unusable. Siblings must be enumerated.
 2. `Write(path)` rules are silently ignored — only `Edit(path)` is matched by file
    permission checks, and it covers every file-editing tool.
 3. A `--settings` file is **read once at launch and never re-read**.
@@ -375,13 +375,13 @@ every box.
 
 ```json
 { "permissions": { "deny": [
-  "Read(//$BB_ROOT/goldens/**)",        "Edit(//$BB_ROOT/goldens/**)",
-  "Read(//$BB_ROOT/archive/**)",        "Edit(//$BB_ROOT/archive/**)",
-  "Read(//$BB_ROOT/state/**)",          "Edit(//$BB_ROOT/state/**)",
-  "Read(//$BB_ROOT/overlay/**)",        "Edit(//$BB_ROOT/overlay/**)",
-  "Read(//$BB_ROOT/boxes/box_other/**)","Edit(//$BB_ROOT/boxes/box_other/**)",
-  "Read(//$BB_ROOT/boxes/box_third/**)","Edit(//$BB_ROOT/boxes/box_third/**)",
-  "Bash(bot_box:*)", "Bash(bb:*)", "Bash(btrfs:*)", "Bash(sudo:*)"
+  "Read(//$AB_ROOT/goldens/**)",        "Edit(//$AB_ROOT/goldens/**)",
+  "Read(//$AB_ROOT/archive/**)",        "Edit(//$AB_ROOT/archive/**)",
+  "Read(//$AB_ROOT/state/**)",          "Edit(//$AB_ROOT/state/**)",
+  "Read(//$AB_ROOT/overlay/**)",        "Edit(//$AB_ROOT/overlay/**)",
+  "Read(//$AB_ROOT/boxes/box_other/**)","Edit(//$AB_ROOT/boxes/box_other/**)",
+  "Read(//$AB_ROOT/boxes/box_third/**)","Edit(//$AB_ROOT/boxes/box_third/**)",
+  "Bash(agent_box:*)", "Bash(ab:*)", "Bash(btrfs:*)", "Bash(sudo:*)"
 ] } }
 ```
 
@@ -469,7 +469,7 @@ Two implementation rules follow directly from §2.1 and are not optional:
   `ENOTEMPTY`.
 
 Only one thing generates a name automatically: the `<golden>-<adjective-noun>` default
-offered by `bb new`. It draws from names not currently in the `name` table, so it never
+offered by `ab new`. It draws from names not currently in the `name` table, so it never
 *suggests* something taken — that is a property of the suggestion, not a fallback that
 rescues a rejected one. Anything you type yourself is either accepted or refused.
 
@@ -479,7 +479,7 @@ Boxes *are* the parallelism — a second session in the same box would fight ove
 same working tree and the same conversation, which is precisely the thing a new box
 costs 8 ms to avoid. So this is refused outright, with no `--force`.
 
-The mechanism is a lock that cannot go stale. `bot_box resume <name>` opens
+The mechanism is a lock that cannot go stale. `agent_box resume <name>` opens
 `state/boxes/<name>/session.lock`, takes `flock(LOCK_EX|LOCK_NB)`, clears `FD_CLOEXEC`,
 and then `execvp`s `claude`. The open file description survives `exec`, so the lock is held
 by the Claude process itself for exactly as long as it lives, and is released by the
@@ -496,7 +496,7 @@ that box's session is live right now.
 "isolated box" would be an empty room. Making it useful would mean a filtering proxy on
 the host (allow the API, deny everything else), reached over a bind-mounted unix socket,
 plus certificate handling for anything the agent legitimately fetches. That is a
-substantial subsystem, and it protects against a threat bot_box has explicitly excluded
+substantial subsystem, and it protects against a threat agent_box has explicitly excluded
 (§6) — the agent is trusted with the user's credentials the moment it is given them.
 
 Decision: no network isolation. The mount-namespace layer stays; the network namespace
@@ -504,7 +504,7 @@ is left shared. Recorded here so it is a considered omission rather than an over
 
 ### 3.8 No forking a box. Boxes only ever come from a golden.
 
-`bb new` snapshots a golden, never another box. A box therefore always has exactly one
+`ab new` snapshots a golden, never another box. A box therefore always has exactly one
 provenance — a golden name plus the golden's sync timestamp at snapshot time — which is
 a single field, not a tree that has to be walked. Wanting to branch a line of work is a
 signal that the work belongs in the golden, or in a git branch inside the box.
@@ -513,25 +513,25 @@ signal that the work belongs in the golden, or in a git branch inside the box.
 
 An earlier draft proposed a `gold shell <name>` to drop the user into a golden for
 hand-editing. Dropped: goldens are ordinary directories that the user owns, and the
-isolation in §6 exists to keep *boxes* out of them, not the user. `cd "$(bb gold path
+isolation in §6 exists to keep *boxes* out of them, not the user. `cd "$(ab gold path
 endjinn)"` and edit — no wrapper adds anything.
 
 So a golden changes by exactly four routes:
 
 | Route | What it is for |
 |---|---|
-| `bb gold new [name]` | **Create** a new golden, then run the add-item loop to populate it (§3.10) |
-| `bb gold modify <name>` | **Add or remove** top-level folders, repos and files in an existing golden |
+| `ab gold new [name]` | **Create** a new golden, then run the add-item loop to populate it (§3.10) |
+| `ab gold modify <name>` | **Add or remove** top-level folders, repos and files in an existing golden |
 | The user, directly | Dropping a `CLAUDE.md` in the golden root, adding a scratch directory, any ordinary file work |
-| `bb sync` | The only ongoing, automated route: fetch and fast-forward the golden's git repos |
+| `ab sync` | The only ongoing, automated route: fetch and fast-forward the golden's git repos |
 
-`bb gold path <name>` exists purely so the third route is one keystroke away and
-scriptable, the same way `bb path` works for boxes.
+`ab gold path <name>` exists purely so the third route is one keystroke away and
+scriptable, the same way `ab path` works for boxes.
 
 #### `gold modify` — the same loop, plus removal
 
 ```
-$ bb gold modify endjinn
+$ ab gold modify endjinn
   golden endjinn — 5 top-level items, 2 git repos, 4.1G
 
 ? Action ......... ❯ Add an item…            (browse / git URL / path — §3.10)
@@ -551,7 +551,7 @@ Three things this has to get right:
 
 - **Removal is a synchronous, in-place `rm -rf`** — decided, not a placeholder. A golden
   is its own subvolume, so moving an item out of it into `trash/` fails with `EXDEV`
-  (§2.0, §2.1), which rules out the reaper. It is the one operation in bot_box that can
+  (§2.0, §2.1), which rules out the reaper. It is the one operation in agent_box that can
   take seconds rather than milliseconds: roughly 4 s for a 300 k-file repo, with a
   progress indicator. The command blocks until the golden is genuinely in the state the
   user asked for.
@@ -570,24 +570,24 @@ a golden that is mid-mutation.
 ##### Why synchronous, when everything else defers
 
 A background variant was designed and rejected. It would rename the item to a hidden
-`.bb-trash/` **inside** the golden — legal, because that rename stays within the golden's
+`.ab-trash/` **inside** the golden — legal, because that rename stays within the golden's
 own `st_dev` — hold `golden.lock` while a detached worker deletes it, and return
 immediately.
 
 It was rejected for three reasons, in order of weight:
 
-1. **It relocates the wait onto the wrong command.** Nothing is saved; a `bb new` during
+1. **It relocates the wait onto the wrong command.** Nothing is saved; a `ab new` during
    the window blocks instead. `gold modify` is rare, deliberate, and already sitting at
-   a typed-name confirmation — the best possible place to spend four seconds. `bb new` is
+   a typed-name confirmation — the best possible place to spend four seconds. `ab new` is
    frequent, incidental, and would stall for reasons its user did not cause and cannot
    see.
 2. **It puts tool state inside a directory the user browses.** Goldens are ordinary
-   directories the user edits by hand (§3.9); a `.bb-trash` appearing in one invites
+   directories the user edits by hand (§3.9); a `.ab-trash` appearing in one invites
    exactly the confusion the rest of the design avoids.
-3. **It adds a failure mode with teeth.** If the worker dies mid-delete, `.bb-trash`
+3. **It adds a failure mode with teeth.** If the worker dies mid-delete, `.ab-trash`
    survives *and the lock is released*, so the next `new` snapshots the deleted item into
    a fresh box. Closing that hole means `new` must also check for and clean up
-   `.bb-trash`, which is a new precondition on the hottest path in the tool.
+   `.ab-trash`, which is a new precondition on the hottest path in the tool.
 
 The reaper exists because box deletion is frequent and incidental. Removing an item from
 a golden is neither, so the same justification does not carry over. Synchronous is both
@@ -604,14 +604,14 @@ reflink or snapshot is not available across them anyway, and copying is the only
 that leaves the user's existing tree exactly where it was. The golden owns its copy from
 that moment on.
 
-`bb gold new` is therefore not a one-shot path argument but a loop that keeps
+`ab gold new` is therefore not a one-shot path argument but a loop that keeps
 accepting items until told to stop. Every item lands as a **top-level entry in the
 golden's root**, which is also what makes git repos automatically visible to `sync`
 (§7.3).
 
 ```
-$ bb gold new endjinn
-  golden endjinn — /mnt/storage/bot_box/goldens/golden_endjinn
+$ ab gold new endjinn
+  golden endjinn — /mnt/storage/agent_box/goldens/golden_endjinn
   3 items present: endjinn/  tools/  notes.md
 
 ? Add item ......... ❯ Browse for a folder or file…
@@ -633,8 +633,8 @@ Both commands also take a one-shot form, so a golden can be built by a script or
 over SSH without the loop:
 
 ```sh
-bb gold new proj --add ~/code/thing --add git@github.com:me/repo.git
-bb gold modify proj --rm old-repo --add ~/code/replacement
+ab gold new proj --add ~/code/thing --add git@github.com:me/repo.git
+ab gold modify proj --rm old-repo --add ~/code/replacement
 ```
 
 A spec is cloned when it looks like a remote (`://`, a `git@`/`ssh://`/`git://`
@@ -665,14 +665,14 @@ Details that matter:
 - **`origin` is recorded for provenance display only.** There is no drift tracking
   against the source path: the golden owns its copy, and the only ongoing update route
   is `sync` (§3.9). A folder copied in from `/home` is deliberately a snapshot in time.
-- `bb setup` runs this exact loop for the first golden, so importing is learned once.
+- `ab setup` runs this exact loop for the first golden, so importing is learned once.
 
 ### 3.11 Age tracking, and prompts that never act on their own.
 
 Two timestamps per box: `created_at`, and `last_accessed_at` — set when a session
 attaches, and **reset by `close`**, so archiving gives a box a fresh clock.
 
-At **14 days** idle, bot_box asks — and only asks:
+At **14 days** idle, agent_box asks — and only asks:
 
 | State | At 14 days idle | Never |
 |---|---|---|
@@ -703,21 +703,21 @@ Claude Code keeps per-project memory at `~/.claude/projects/<slug>/memory/`, whe
 `<slug>` is derived from the working directory. So:
 
 - **`gold new` creates the shared store** at
-  `~/.claude/bot_box/goldens/<golden>/memory/`.
+  `~/.claude/agent_box/goldens/<golden>/memory/`.
 - **`new` creates `~/.claude/projects/<box-slug>/` and symlinks `memory` at it** before
   the first launch, since Claude Code would otherwise create a real directory there.
 
 ```
 ~/.claude/
-├── bot_box/goldens/endjinn/memory/          # the real store — one per golden
+├── agent_box/goldens/endjinn/memory/          # the real store — one per golden
 │   ├── MEMORY.md
 │   └── build-command.md …
 └── projects/
-    ├── -mnt-storage-bot-box-boxes-box-endjinn-gpu-fix/
+    ├── -mnt-storage-agent-box-boxes-box-endjinn-gpu-fix/
     │   ├── <session-uuid>.jsonl             # transcript: per box, never shared
-    │   └── memory -> …/bot_box/goldens/endjinn/memory/
-    └── -mnt-storage-bot-box-boxes-box-endjinn-parser/
-        └── memory -> …/bot_box/goldens/endjinn/memory/
+    │   └── memory -> …/agent_box/goldens/endjinn/memory/
+    └── -mnt-storage-agent-box-boxes-box-endjinn-parser/
+        └── memory -> …/agent_box/goldens/endjinn/memory/
 ```
 
 Verified end to end (§2.3): two directories symlinked to one store, one recalled a fact
@@ -727,8 +727,8 @@ and updated the shared `MEMORY.md`. Neither symlink was replaced by a real direc
 **Only `memory/` is shared. Transcripts are not.** Each box keeps its own conversation;
 what crosses between boxes is distilled knowledge, not raw history.
 
-**`~/.claude`, not `$BB_ROOT` — and the reason only shows up under bwrap.** The
-namespace mounts a tmpfs over `$BB_ROOT` (§3.2), so a store kept there would be
+**`~/.claude`, not `$AB_ROOT` — and the reason only shows up under bwrap.** The
+namespace mounts a tmpfs over `$AB_ROOT` (§3.2), so a store kept there would be
 *invisible* from inside the box. `~/.claude` sits on the host bind and stays reachable,
 which makes it the only workable location rather than merely a conventional one.
 
@@ -749,10 +749,10 @@ Consequences worth stating:
   boxes created before this feature get adopted.
 
 **Known limitation, honestly stated:** several live boxes from one golden write to one
-`MEMORY.md`. Claude Code writes it directly, so bot_box cannot serialize those writes,
+`MEMORY.md`. Claude Code writes it directly, so agent_box cannot serialize those writes,
 and a simultaneous index update can lose a line. Writes are rare and the index is
 one line per memory, so in practice this is a small risk — but it is a real one, and it
-is not something bot_box can fix from the outside.
+is not something agent_box can fix from the outside.
 
 ### 3.13 Name uniqueness is enforced on the **slug**, not the literal name.
 
@@ -779,7 +779,7 @@ Only three kinds of thing are subvolumes, and each is created by exactly one ope
 
 | Path | Kind | Created by |
 |---|---|---|
-| `$BB_ROOT` | subvolume | `btrfs subvolume create`, once, by `setup` |
+| `$AB_ROOT` | subvolume | `btrfs subvolume create`, once, by `setup` |
 | `goldens/golden_<name>` | subvolume | `btrfs subvolume create`, by `gold new` |
 | `boxes/box_<name>` | subvolume | `btrfs subvolume snapshot goldens/golden_<name> …`, by `new` |
 | `goldens/` `boxes/` `archive/` `trash/` `state/` `overlay/` | **plain directories** | `mkdir`, by `setup` |
@@ -790,7 +790,7 @@ subvolume the box has always been, renamed. A box is created once and never copi
 again; `close`, `restore` and `delete` only move a directory entry, which is why each is
 sub-millisecond regardless of how large the box is.
 
-Because the state directories are plain directories inside the one `$BB_ROOT` subvolume,
+Because the state directories are plain directories inside the one `$AB_ROOT` subvolume,
 moving a box between them is an ordinary same-subvolume rename — measured at 0.8 ms. If
 they were themselves subvolumes those renames would fail, so they must not be.
 
@@ -798,12 +798,12 @@ Two btrfs semantics the implementation has to respect, both measured (§2.1):
 
 - **A read-only subvolume cannot be renamed** (`EROFS`). `ro` is cleared *before* every
   move and set *after* — never the reverse.
-- **Snapshotting `$BB_ROOT` does not capture the boxes and goldens inside it.** Nested
+- **Snapshotting `$AB_ROOT` does not capture the boxes and goldens inside it.** Nested
   subvolumes come out as empty directories, so a whole-store snapshot is not a backup;
   backing up a golden means snapshotting that golden.
 
 ```
-$BB_ROOT/                              # /mnt/storage/bot_box — itself a subvolume
+$AB_ROOT/                              # /mnt/storage/agent_box — itself a subvolume
 ├── goldens/
 │   └── golden_<name>/                 # subvolume
 ├── boxes/
@@ -834,11 +834,11 @@ $BB_ROOT/                              # /mnt/storage/bot_box — itself a subvo
 
 Everything is on one filesystem so `mv` into `trash/` is atomic (measured: 0.8 ms).
 
-> **All per-box metadata lives outside the box subvolume.** Nothing bot_box needs is
+> **All per-box metadata lives outside the box subvolume.** Nothing agent_box needs is
 > inside the snapshot: an agent cannot rewrite its own bookkeeping, goldens stay free of
 > tool droppings, and the `state/` tree is not even present inside a box's namespace.
 
-`$BB_ROOT` is recorded once in `~/.config/bot_box/root`. It is deliberately **not** an
+`$AB_ROOT` is recorded once in `~/.config/agent_box/root`. It is deliberately **not** an
 environment variable — a file cannot be inherited stale by a long-lived shell, cannot be
 clobbered by one caller for another, and is readable by the completion function without
 spawning a process.
@@ -850,13 +850,13 @@ spawning a process.
 **Verified:** a `CLAUDE.md` in a parent directory *is* inherited across a subvolume
 boundary. Discovery walks the directory tree and does not care about `st_dev`.
 
-Left alone, that yields free inheritance: `$BB_ROOT/CLAUDE.md` would apply to every box
+Left alone, that yields free inheritance: `$AB_ROOT/CLAUDE.md` would apply to every box
 and could not be edited from inside one. But it comes with three problems:
 
-1. **`bwrap` hides it.** The `--tmpfs $BB_ROOT` that makes siblings vanish also makes
-   `$BB_ROOT/CLAUDE.md` vanish. (Confirmed: under bwrap the test session no longer knew
+1. **`bwrap` hides it.** The `--tmpfs $AB_ROOT` that makes siblings vanish also makes
+   `$AB_ROOT/CLAUDE.md` vanish. (Confirmed: under bwrap the test session no longer knew
    the magic word.)
-2. **Upward discovery does not stop at `$BB_ROOT`.** A `CLAUDE.md` in `/mnt/storage/`,
+2. **Upward discovery does not stop at `$AB_ROOT`.** A `CLAUDE.md` in `/mnt/storage/`,
    or `$HOME/CLAUDE.md`, or anywhere above, leaks into every box. That is an invisible,
    action-at-a-distance influence on every agent.
 3. **`~/.claude/CLAUDE.md` always loads** regardless of path — the user's global memory
@@ -864,19 +864,19 @@ and could not be edited from inside one. But it comes with three problems:
 
 Design:
 
-- Ship the shared rules as `$BB_ROOT/overlay/CLAUDE.md` and bind it into the namespace
-  **read-only** at `$BB_ROOT/CLAUDE.md` — verified end to end with a real session
+- Ship the shared rules as `$AB_ROOT/overlay/CLAUDE.md` and bind it into the namespace
+  **read-only** at `$AB_ROOT/CLAUDE.md` — verified end to end with a real session
   (§2.4):
   ```
-  --ro-bind $BB_ROOT/overlay/CLAUDE.md $BB_ROOT/CLAUDE.md
+  --ro-bind $AB_ROOT/overlay/CLAUDE.md $AB_ROOT/CLAUDE.md
   ```
   It is inherited *and* physically unwritable from inside the box — strictly better than
   relying on a deny rule, and confirmed rather than assumed: bwrap creates the mountpoint
   on the fresh tmpfs, the file reads normally, a write returns `EROFS`, and a live
   session found and obeyed it.
-- Per-box instructions go through `--append-system-prompt-file $BB_ROOT/state/boxes/<name>.md`,
+- Per-box instructions go through `--append-system-prompt-file $AB_ROOT/state/boxes/<name>.md`,
   which is explicit, ordered, and outside the box.
-- `doctor` warns about any `CLAUDE.md` found on the path from `/` down to `$BB_ROOT`,
+- `doctor` warns about any `CLAUDE.md` found on the path from `/` down to `$AB_ROOT`,
   since those leak into every box.
 - `~/.claude/CLAUDE.md` **stays loaded** inside boxes. It carries genuinely useful
   global preferences, and suppressing it (`--bare`, or masking the path) would take
@@ -898,7 +898,7 @@ repository", never the golden's repo. Accidental `git commit`/`git clean` agains
 wrong tree becomes impossible rather than merely unlikely. This holds *inside* the
 namespace too, where the box is additionally a bind mount.
 
-**3. `GIT_CEILING_DIRECTORIES=$BB_ROOT`** — belt and braces for tools that set
+**3. `GIT_CEILING_DIRECTORIES=$AB_ROOT`** — belt and braces for tools that set
 `GIT_DISCOVERY_ACROSS_FILESYSTEM`, or that use libgit2/gitoxide, whose boundary
 behaviour differs from git's. Set in the launched process's environment only; nothing
 persistent.
@@ -909,7 +909,7 @@ speed bump, documented as such.
 ### What this deliberately does not do
 
 The agent still runs as the user, with the user's network, SSH agent, and cloud
-credentials. It can `curl` anywhere and push to any remote it has keys for. bot_box
+credentials. It can `curl` anywhere and push to any remote it has keys for. agent_box
 contains boxes *from each other*; it does not contain the agent from the world. §3.7
 records why network isolation is not the cheap add-on it first appears to be.
 
@@ -917,28 +917,28 @@ records why network isolation is not the cheap add-on it first appears to be.
 
 ## 7. Command surface
 
-Real binary is `bot_box`; `bb` is the shell function (§9).
+Real binary is `agent_box`; `ab` is the shell function (§9).
 
 ```
-bb new [name] [--golden G] [--no-sync] [--no-launch]
-bb ls [--json] [--long]        # and `bb` with no arguments at all
-bb resume <name>
-bb cd [name]                    # move the caller's shell into a box, no session
-bb close [name]
-bb restore [name]               # archived → open
-bb delete <name>... [--yes]
-bb sync [golden]
-bb gold new [name] [--add PATH|URL]...     # create a golden and populate it
-bb gold modify <name> [--add …] [--rm …]   # add or remove items
-bb gold ls | rename <old> <new>
-bb gold rm <name>               # rename to trash/ + reaper, like a box; warns about
+ab new [name] [--golden G] [--no-sync] [--no-launch]
+ab ls [--json] [--long]        # and `ab` with no arguments at all
+ab resume <name>
+ab cd [name]                    # move the caller's shell into a box, no session
+ab close [name]
+ab restore [name]               # archived → open
+ab delete <name>... [--yes]
+ab sync [golden]
+ab gold new [name] [--add PATH|URL]...     # create a golden and populate it
+ab gold modify <name> [--add …] [--rm …]   # add or remove items
+ab gold ls | rename <old> <new>
+ab gold rm <name>               # rename to trash/ + reaper, like a box; warns about
                                 # shared memory and any boxes derived from it
-bb gold path <name>             # print a golden's directory, for direct editing
-bb edit [name]                  # open a box in your own editor script
-bb path <name>                  # print a box's directory, nothing else
-bb setup | update | doctor
-bb reaper status | drain
-bb shell-init zsh | completions zsh
+ab gold path <name>             # print a golden's directory, for direct editing
+ab edit [name]                  # open a box in your own editor script
+ab path <name>                  # print a box's directory, nothing else
+ab setup | update | doctor
+ab reaper status | drain
+ab shell-init zsh | completions zsh
 ```
 
 Every command with a required argument is **interactive when it is omitted**: a fuzzy
@@ -948,7 +948,7 @@ archived for `restore`, goldens for `sync`), with prompts and defaults for new v
 ### 7.1 `new`
 
 ```
-$ bb new
+$ ab new
 ? Golden ............ ❯ endjinn   (3 repos, synced 2h ago)
                         webapp    (1 repo,  synced 6d ago)  ⚠ stale
                         scratch   (no repos)
@@ -1117,37 +1117,37 @@ directly (§9.2), so there is nothing that can drift.
 
 ## 9. Shell integration
 
-### 9.1 The `bb` function
+### 9.1 The `ab` function
 
-`bot_box` is a normal binary and cannot change its caller's directory. The `mp` pattern
+`agent_box` is a normal binary and cannot change its caller's directory. The `mp` pattern
 solves this cleanly — a shell-level wrapper that asks a real binary for a *fact* by
 command substitution and does the `cd` itself. No environment variables, no eval of
 generated code, no temp-file handoff.
 
-One deviation from `mp`: **a shell function, not `alias bb='. bb'`.** A function also
+One deviation from `mp`: **a shell function, not `alias ab='. ab'`.** A function also
 runs in the current shell (so `cd` persists), but an aliased-to-`source` command breaks
-`compdef` — zsh expands the alias and tries to complete `source` instead of `bb`, which
+`compdef` — zsh expands the alias and tries to complete `source` instead of `ab`, which
 would cost us the tab completion in §9.2 or force `setopt COMPLETE_ALIASES` globally on
 the user's shell. A function has neither problem and cannot be shadowed by a stray
-`bb` on `$PATH`.
+`ab` on `$PATH`.
 
 ```zsh
-bb() {
+ab() {
   case "$1" in
     new)
       local name
-      name="$(command bot_box new "${@:2}" --print-name)" || return $?   # UI on stderr
+      name="$(command agent_box new "${@:2}" --print-name)" || return $?   # UI on stderr
       [[ -n $name ]] || return 0                                        # aborted / --no-launch
-      bb resume "$name"
+      ab resume "$name"
       ;;
     resume)
-      [[ -n $2 ]] || { command bot_box resume; return $?; }              # picker, then re-enter
+      [[ -n $2 ]] || { command agent_box resume; return $?; }              # picker, then re-enter
       local dir
-      dir="$(command bot_box path "$2")" || return $?
+      dir="$(command agent_box path "$2")" || return $?
       cd -- "$dir" || return $?
-      command bot_box resume "$2"
+      command agent_box resume "$2"
       ;;
-    *) command bot_box "$@" ;;
+    *) command agent_box "$@" ;;
   esac
 }
 ```
@@ -1156,26 +1156,26 @@ Three pieces, all of them ordinary user-facing commands — there is deliberatel
 `attach`, and nothing infers a box from the current directory. **A resume always names
 the box it is resuming.**
 
-- `bot_box path <name>` — the pure query, the direct analogue of `mpMap --fetch`. Prints
-  one line and nothing else, so it is equally usable inline: `ls "$(bot_box path
+- `agent_box path <name>` — the pure query, the direct analogue of `mpMap --fetch`. Prints
+  one line and nothing else, so it is equally usable inline: `ls "$(agent_box path
   gpu-fix)"`.
-- `bot_box resume <name>` — does the real work: takes the single-session lock (§3.6),
+- `agent_box resume <name>` — does the real work: takes the single-session lock (§3.6),
   `chdir`s into the box itself, and `execvp`s `claude` inside the bwrap wrapper. It is
   correct on its own, without the shell function; run directly it simply leaves your
   shell where it was, and says so in one line.
-- `bot_box new … --print-name` — creates the box, writes every human-facing byte to
+- `agent_box new … --print-name` — creates the box, writes every human-facing byte to
   **stderr**, and prints the final name on stdout. The function then hands off to
-  `bb resume <name>`, so creation and resumption share one code path instead of two.
+  `ab resume <name>`, so creation and resumption share one code path instead of two.
 
 The `cd` happens *before* the session starts, so the shell is left in the box even if
 the launch fails or you interrupt it.
 
-Installed by `bot_box setup` as a marker-delimited block in `~/.zshrc`:
+Installed by `agent_box setup` as a marker-delimited block in `~/.zshrc`:
 
 ```zsh
-# >>> bot_box >>>
-eval "$(bot_box shell-init zsh)"
-# <<< bot_box <<<
+# >>> agent_box >>>
+eval "$(agent_box shell-init zsh)"
+# <<< agent_box <<<
 ```
 
 ### 9.2 Tab completion
@@ -1184,22 +1184,22 @@ Every command completes, and each completes **only the names valid for it**:
 
 | Command | Completes |
 |---|---|
-| `bb resume`, `bb close` | open boxes |
-| `bb restore` | archived boxes |
-| `bb delete`, `bb path` | open + archived boxes |
-| `bb sync`, `bb gold modify/rm/rename/path`, `bb new --golden` | goldens |
-| `bb sync`, `bb gold modify/rm/rename/path`, `bb new --golden` | goldens |
-| `bb gold new` | a new name (the add loop handles items itself) |
-| `bb`, `bb gold`, `bb reaper` | subcommands, with descriptions |
+| `ab resume`, `ab close` | open boxes |
+| `ab restore` | archived boxes |
+| `ab delete`, `ab path` | open + archived boxes |
+| `ab sync`, `ab gold modify/rm/rename/path`, `ab new --golden` | goldens |
+| `ab sync`, `ab gold modify/rm/rename/path`, `ab new --golden` | goldens |
+| `ab gold new` | a new name (the add loop handles items itself) |
+| `ab`, `ab gold`, `ab reaper` | subcommands, with descriptions |
 | `--flags` | per-subcommand, with descriptions |
 
-The `_bot_box` completion function is a **pure zsh glob over the directories that are
+The `_agent_box` completion function is a **pure zsh glob over the directories that are
 already the registry** (§3.5) — no Python process, no index file, and nothing that can
 drift, because it reads the same thing that defines the answer:
 
 ```zsh
-_bb_names() {           # $1 = boxes | archive | goldens
-  local root; root="$(<~/.config/bot_box/root)"
+_ab_names() {           # $1 = boxes | archive | goldens
+  local root; root="$(<~/.config/agent_box/root)"
   case $1 in
     goldens) print -l $root/goldens/golden_*(N:t) | sed 's/^golden_//' ;;
     *)       print -l $root/$1/box_*(N:t)         | sed 's/^box_//'    ;;
@@ -1210,9 +1210,9 @@ _bb_names() {           # $1 = boxes | archive | goldens
 The `(N)` glob qualifier makes an empty directory produce nothing instead of an error —
 verified. Instant no matter how many boxes exist.
 
-`bot_box completions zsh` emits the function; `setup` writes it to
-`~/.local/share/zsh/site-functions/_bot_box` (creating and adding to `$fpath` if
-needed), and the shell-init block ends with `compdef _bot_box bb bot_box`.
+`agent_box completions zsh` emits the function; `setup` writes it to
+`~/.local/share/zsh/site-functions/_agent_box` (creating and adding to `$fpath` if
+needed), and the shell-init block ends with `compdef _agent_box ab agent_box`.
 
 ---
 
@@ -1266,36 +1266,36 @@ reuse while its row is `deleting`, and freed by the reaper.
 
 ## 11. `setup`, `update`, `doctor`
 
-`bot_box setup` — idempotent, re-runnable, and honest about what it cannot do without
+`agent_box setup` — idempotent, re-runnable, and honest about what it cannot do without
 privileges:
 
-1. Detect btrfs candidates and recommend one (`/mnt/storage/bot_box` on this machine,
+1. Detect btrfs candidates and recommend one (`/mnt/storage/agent_box` on this machine,
    with the reasoning from §3.1 shown).
-2. Create `$BB_ROOT` subvolume and skeleton; write `~/.config/bot_box/root`.
+2. Create `$AB_ROOT` subvolume and skeleton; write `~/.config/agent_box/root`.
 3. Check `bwrap` and unprivileged user namespaces; **refuse to proceed without them**
    rather than silently degrading to permission-rule-only isolation.
 4. Install the `~/.zshrc` block and the completion function.
 5. Offer to import a first golden.
 6. Never ask for privilege. Per §3.0 the whole tool runs unprivileged; `setup` has no
-   root step to offer, and **bot_box never invokes `sudo`.**
+   root step to offer, and **agent_box never invokes `sudo`.**
 
-`bot_box update` — `pipx upgrade bot_box`, then print the changelog delta. There are no
+`agent_box update` — `pipx upgrade agent_box`, then print the changelog delta. There are no
 schema migrations to run: new metadata keys read as their defaults from older files
 (§8). Refuses while a reap is still in progress.
 
-`bot_box doctor` — btrfs present and version; unprivileged snapshot works; which delete
+`agent_box doctor` — btrfs present and version; unprivileged snapshot works; which delete
 path is active, mentioning the optional `user_subvol_rm_allowed` speed-up exactly once
 and never prompting for it; `bwrap` and userns; `claude` on `$PATH`; zsh hook and completions
 installed; `state/` metadata reconciled against the subvolumes that actually exist (§8);
 **and every `CLAUDE.md` on the path from
-`/` down to `$BB_ROOT`**, since each of those leaks into every box (§5).
+`/` down to `$AB_ROOT`**, since each of those leaks into every box (§5).
 
 ---
 
 ## 12. Packaging
 
-- Python ≥3.11, `pipx install git+https://github.com/logancrmp/bot_box`.
-- Entry point `bot_box`. Dependencies kept small: `click`, `rich`, `questionary`. No
+- Python ≥3.11, `pipx install git+https://github.com/logancrmp/agent_box`.
+- Entry point `agent_box`. Dependencies kept small: `click`, `rich`, `questionary`. No
   database driver — `tomllib` is in the standard library, and writing TOML back is a few
   dozen lines for the handful of scalar types used (§8).
 - No btrfs bindings — shell out to `btrfs-progs`, preferring `--format json`.
@@ -1311,17 +1311,17 @@ installed; `state/` metadata reconciled against the subvolumes that actually exi
 | `gold rm` on a golden that still has boxes | Allowed after a warning — boxes are independent snapshots and keep working. Their provenance shows `<golden> (deleted)` |
 | Golden contains a **nested subvolume** | btrfs snapshots do not recurse — nested subvols appear as empty dirs in the box. `gold new` detects and refuses |
 | Box name reused after delete | `trash/box_<name>` still exists, so the name is still taken. The reaper's `rmdir` frees it (§3.5) |
-| Two `bb new` calls racing on the same name | Serialized by `state/names.lock`; the loser gets a clear message. btrfs would **not** have caught it — snapshot onto an existing path nests rather than failing (§2.1) |
+| Two `ab new` calls racing on the same name | Serialized by `state/names.lock`; the loser gets a clear message. btrfs would **not** have caught it — snapshot onto an existing path nests rather than failing (§2.1) |
 | Crash between snapshot and metadata write | The subvolume exists, so the name stays taken; `doctor --fix` writes the missing `meta.toml` with defaults |
 | `state/boxes/<name>/` with no matching subvolume | Stale annotation, reported by `doctor` and removed by `doctor --fix` |
-| `~/.claude/projects/<slug>/memory` is a real directory, not a symlink | A session ran before bot_box linked it. `doctor --fix` merges its contents into the golden's shared store and replaces it with the symlink |
+| `~/.claude/projects/<slug>/memory` is a real directory, not a symlink | A session ran before agent_box linked it. `doctor --fix` merges its contents into the golden's shared store and replaces it with the symlink |
 | Golden's shared memory store missing | `doctor --fix` recreates it; boxes keep working, they just start empty |
 | `new` racing a `gold modify` on the same golden | `new` waits on `state/goldens/<name>/golden.lock`, so no box is ever snapshotted from a half-mutated golden (§3.9) |
 | `gold modify` interrupted mid-`rm -rf` | The golden is left short some files. `doctor` reports the mismatch against `[repos]`; re-running the removal finishes it |
 | Two live boxes of one golden write `MEMORY.md` at once | A line can be lost. Unfixable from outside Claude Code; recorded in §3.12 rather than papered over |
 | `cache.toml` missing or corrupt | Ignored and regenerated; it is never authoritative |
 | Claude session transcript missing or empty | Treated as a session that has never run, so `resume` launches with `--session-id` and starts fresh rather than failing on `--resume` |
-| Two `bb` invocations racing on one box | The per-box `session.lock`, plus `names.lock` for anything that creates or removes (§3.5, §3.6) |
+| Two `ab` invocations racing on one box | The per-box `session.lock`, plus `names.lock` for anything that creates or removes (§3.5, §3.6) |
 | `bwrap` unavailable or userns disabled | Hard failure with instructions — never a silent downgrade |
 | `resume` on a box that already has a session | Refused, naming the live session. No override (§3.6) |
 | Terminal killed or machine rebooted mid-session | The session lock is an `flock` held by the Claude process itself, so the kernel releases it. Nothing to clean up (§3.6) |
@@ -1348,7 +1348,7 @@ Every question raised across fourteen drafts of review, and where the answer liv
 | A names table | No — the four registry directories already are the registry | §3.5 |
 | A database at all | No — per-entity TOML; the filesystem holds existence | §8 |
 | An `attach` command | No — `resume <name>` always names its box | §9.1 |
-| `bb gold shell` | Dropped — goldens are ordinary directories the user edits | §3.9 |
+| `ab gold shell` | Dropped — goldens are ordinary directories the user edits | §3.9 |
 | `gold new` semantics | Copy, via an interactive add-item loop | §3.10 |
 | `gold modify` scope | Add or remove items in an existing golden | §3.9 |
 | `gold rm` mechanics | Rename to `trash/` + reaper — identical to deleting a box | §2.0, §7.4 |
@@ -1380,5 +1380,5 @@ building.
 - **The agent is not contained from the world.** It runs as the user, with the user's
   network and credentials (§6).
 - **Concurrent `MEMORY.md` writes can lose a line** when several boxes of one golden are
-  live. Claude Code writes it directly, so bot_box cannot serialize it (§3.12).
+  live. Claude Code writes it directly, so agent_box cannot serialize it (§3.12).
 - **A whole-store snapshot is not a backup** — nested subvolumes are not captured (§2.1).

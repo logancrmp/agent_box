@@ -30,7 +30,7 @@ META = "grey42"
 
 #: Section titles. Bold on the terminal's own foreground, so they take whatever the
 #: user's theme calls text — on a blue-tinted scheme they read blue, which is the
-#: point: the titles belong to the terminal, the rows belong to bot_box.
+#: point: the titles belong to the terminal, the rows belong to agent_box.
 HEADING = "bold"
 
 #: Names — the values you came to read. A 256-colour neutral rather than `white`,
@@ -114,7 +114,7 @@ def update_current(version: str, date: str) -> None:
     """What you are on, before anything happens."""
     out.print()
     line = Text.assemble(
-        ("  bot_box  ", "bold"),
+        ("  agent_box  ", "bold"),
         (version, "cyan"),
         (f"   {date}", "dim") if date else ("", ""),
     )
@@ -129,7 +129,7 @@ def working(message: str):
     A spinner beside a fixed message stops carrying information once the wait runs
     past a few seconds — it is moving, but so is a hung process with a repaint. This
     wait is a download, so its length is the user's connection rather than anything
-    bot_box decides, and the elapsed seconds are what actually answer the question
+    agent_box decides, and the elapsed seconds are what actually answer the question
     being asked: is this alive, and how long has it had.
 
     Degrades to a plain line when stderr is not a terminal, so piped output stays
@@ -181,7 +181,7 @@ def update_changed(before: str, before_date: str, after: str, after_date: str) -
                       Text(after_date, style="dim"))
     out.print(table)
     out.print()
-    out.print("  [dim]Open a new shell to pick up changes to `bb` and its completion[/dim]")
+    out.print("  [dim]Open a new shell to pick up changes to `ab` and its completion[/dim]")
     out.print()
 
 
@@ -218,7 +218,7 @@ def _render_goldens(goldens: list[dict]) -> None:
     out.print()
     out.print(Text("GOLD IMAGES", style=HEADING))
     if not goldens:
-        out.print("  [dim]none yet — `bb gold new` to make one[/dim]")
+        out.print("  [dim]none yet — `ab gold new` to make one[/dim]")
         return
     table = _table(["NAME", "SYNCED", "CONTENTS"])
     for g in goldens:
@@ -249,7 +249,7 @@ def _render_boxes(boxes: list[dict]) -> None:
     out.print()
     out.print(Text("BOXES", style=HEADING))
     if not boxes:
-        out.print("  [dim]none — `bb new` to make one[/dim]")
+        out.print("  [dim]none — `ab new` to make one[/dim]")
         return
 
     table = _table(["NAME", "STATE", "GOLD", "CREATED", "LAST USED", "SIZE"],

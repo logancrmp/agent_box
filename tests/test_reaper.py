@@ -2,7 +2,7 @@
 import os
 import time
 
-from bot_box import boxes, config, locks, reaper
+from agent_box import boxes, config, locks, reaper
 
 
 def test_queue_written_before_lock_is_attempted(golden):
@@ -35,7 +35,7 @@ def test_trash_is_the_source_of_truth_not_the_queue(golden):
 
 
 def test_reaper_handles_goldens_too(golden):
-    from bot_box import goldens as g
+    from agent_box import goldens as g
 
     g.delete("src")
     assert (config.trash_dir() / "golden_src").is_dir()
@@ -44,7 +44,7 @@ def test_reaper_handles_goldens_too(golden):
 
 
 def test_reap_frees_the_name(golden):
-    from bot_box import registry
+    from agent_box import registry
 
     boxes.create("doomed", "src")
     boxes.delete("doomed")

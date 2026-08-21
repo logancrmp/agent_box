@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from bot_box import btrfs, config
+from agent_box import btrfs, config
 
 #: Somewhere on btrfs that is not the user's real store.
-TEST_BASE = Path(os.environ.get("BOT_BOX_TEST_BASE", "/mnt/storage"))
+TEST_BASE = Path(os.environ.get("AGENT_BOX_TEST_BASE", "/mnt/storage"))
 
 
 def _nuke(path: Path) -> None:
@@ -37,13 +37,13 @@ def _nuke(path: Path) -> None:
 
 @pytest.fixture
 def store(tmp_path_factory, monkeypatch):
-    """A fresh $BB_ROOT on real btrfs, torn down afterwards."""
+    """A fresh $AB_ROOT on real btrfs, torn down afterwards."""
     if not btrfs.is_btrfs(TEST_BASE):
         pytest.skip(f"{TEST_BASE} is not btrfs")
-    root = TEST_BASE / f"bbtest-{os.getpid()}-{tmp_path_factory.mktemp('x').name}"
+    root = TEST_BASE / f"abtest-{os.getpid()}-{tmp_path_factory.mktemp('x').name}"
     _nuke(root)
 
-    from bot_box import setup as setup_mod
+    from agent_box import setup as setup_mod
 
     setup_mod.create_store(root)
     config.set_root_override(root)
@@ -60,7 +60,7 @@ def store(tmp_path_factory, monkeypatch):
 
 @pytest.fixture
 def golden(store):
-    from bot_box import goldens
+    from agent_box import goldens
 
     obj = goldens.create("src")
     (obj.path / "notes.md").write_text("hello\n")

@@ -14,8 +14,8 @@ from pathlib import Path
 import questionary
 from prompt_toolkit.output.defaults import create_output
 
-from bot_box import ui
-from bot_box.errors import BotBoxError
+from agent_box import ui
+from agent_box.errors import AgentBoxError
 
 STYLE = questionary.Style([
     ("qmark", "fg:#0F6F63 bold"),
@@ -30,7 +30,7 @@ STYLE = questionary.Style([
 def _output():
     """Render prompts to stderr, never stdout.
 
-    `bb new` and `bb resume` are run inside `$(...)` by the shell function, which
+    `ab new` and `ab resume` are run inside `$(...)` by the shell function, which
     captures stdout. A prompt drawn there is invisible to the user and ends up
     *inside* the value the shell reads back — which is how a picker once became a
     box name. Everything a human looks at goes to stderr; stdout carries only the
@@ -46,7 +46,7 @@ def interactive_possible() -> bool:
 
 def require_interactive(what: str) -> None:
     if not interactive_possible():
-        raise BotBoxError(f"{what} is required when not running interactively")
+        raise AgentBoxError(f"{what} is required when not running interactively")
 
 
 def select(message: str, choices: list[questionary.Choice] | list[str],

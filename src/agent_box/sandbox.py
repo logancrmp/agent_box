@@ -17,23 +17,23 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from bot_box import config, registry
-from bot_box.errors import BotBoxError
+from agent_box import config, registry
+from agent_box.errors import AgentBoxError
 
 #: Where per-box files appear inside the namespace.
 #:
-#: They are bound onto the tmpfs that replaces $BB_ROOT rather than somewhere on the
-#: host: bwrap has to create the mountpoint, and everything outside $BB_ROOT is the
+#: They are bound onto the tmpfs that replaces $AB_ROOT rather than somewhere on the
+#: host: bwrap has to create the mountpoint, and everything outside $AB_ROOT is the
 #: real filesystem — /etc is not writable by the user, and a user-owned path like
 #: $XDG_RUNTIME_DIR would leave an empty file behind on the host after every run.
 #: On the tmpfs there is nothing to clean up and no permission to negotiate.
-SETTINGS_BASENAME = ".bb-settings.json"
-BOX_MD_BASENAME = ".bb-BOX.md"
+SETTINGS_BASENAME = ".ab-settings.json"
+BOX_MD_BASENAME = ".ab-BOX.md"
 
 #: Commands a box has no business running. Static — the namespace handles paths.
 DENY_COMMANDS = [
-    "Bash(bot_box:*)",
-    "Bash(bb:*)",
+    "Bash(agent_box:*)",
+    "Bash(ab:*)",
     "Bash(btrfs:*)",
     "Bash(sudo:*)",
 ]
@@ -108,9 +108,9 @@ def regenerate_all() -> int:
 def bwrap_argv(box_name: str, inner: list[str]) -> list[str]:
     """Wrap a command so it can see its own box and nothing else of ours.
 
-    A tmpfs over $BB_ROOT hides every sibling, golden and state file; the box is
+    A tmpfs over $AB_ROOT hides every sibling, golden and state file; the box is
     bound back in writable, and the shared CLAUDE.md and this box's policy are bound
-    back in read-only. Everything outside $BB_ROOT is untouched, so toolchains,
+    back in read-only. Everything outside $AB_ROOT is untouched, so toolchains,
     $HOME and the network work normally.
     """
     root = config.root()
@@ -194,13 +194,13 @@ def box_env(box_name: str) -> dict[str, str]:
 
     env = dict(os.environ)
     env["GIT_CEILING_DIRECTORIES"] = str(config.root())
-    env["BOT_BOX"] = box_name
+    env["AGENT_BOX"] = box_name
     return env
 
 
 def require_sandbox() -> None:
     if not have_bwrap():
-        raise BotBoxError(
+        raise AgentBoxError(
             "bubblewrap (bwrap) is not installed",
-            hint="bot_box will not run sessions without it — install bubblewrap",
+            hint="agent_box will not run sessions without it — install bubblewrap",
         )

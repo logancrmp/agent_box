@@ -1,4 +1,4 @@
-# bot_box
+# agent_box
 
 Parallel, isolated agentic workspaces backed by btrfs snapshots. A curated tree is a
 **golden**; snapshotting one produces a disposable **box** with its own Claude Code
@@ -11,19 +11,19 @@ invariants that are easy to break without noticing.
 ## Command surface
 
 ```
-bb new [name] [--golden G] [--no-sync] [--no-launch]
-bb resume <name>          bb cd [name]           bb edit [name]
-bb path <name>            bb close [name]        bb restore [name]
-bb delete <name>… [-y]
-bb ls [--json] [--long]   bb sync [golden]        # bare `bb` is `bb ls`
-bb gold new [name] [--add PATH|URL]…
-bb gold modify <name> [--add …] [--rm …]
-bb gold ls | path <name> | rm <name> | rename <old> <new>
-bb reaper status|drain    bb setup    bb doctor [--fix]    bb update
-bb shell-init zsh         bb completions zsh
+ab new [name] [--golden G] [--no-sync] [--no-launch]
+ab resume <name>          ab cd [name]           ab edit [name]
+ab path <name>            ab close [name]        ab restore [name]
+ab delete <name>… [-y]
+ab ls [--json] [--long]   ab sync [golden]        # bare `ab` is `ab ls`
+ab gold new [name] [--add PATH|URL]…
+ab gold modify <name> [--add …] [--rm …]
+ab gold ls | path <name> | rm <name> | rename <old> <new>
+ab reaper status|drain    ab setup    ab doctor [--fix]    ab update
+ab shell-init zsh         ab completions zsh
 ```
 
-`bot_box` is the binary; `bb` is a zsh function that wraps it so `cd` affects the
+`agent_box` is the binary; `ab` is a zsh function that wraps it so `cd` affects the
 caller's shell. Any command with a required argument becomes an interactive picker when
 omitted. With no arguments at all the group runs `ls` rather than printing help — the
 store is what you want to see; `-h` is there when it isn't.
@@ -32,7 +32,7 @@ store is what you want to see; `-h` is there when it isn't.
 
 | Module | Responsibility |
 |---|---|
-| `config.py` | Paths, `$BB_ROOT` resolution, the Claude Code project slug |
+| `config.py` | Paths, `$AB_ROOT` resolution, the Claude Code project slug |
 | `registry.py` | Names, uniqueness, the claim lock, liveness |
 | `btrfs.py` | Subvolume create/snapshot/move/delete, with the traps encoded as guards |
 | `boxes.py` / `goldens.py` | The two lifecycles |
@@ -45,7 +45,7 @@ store is what you want to see; `-h` is there when it isn't.
 | `cli.py` | Click commands; the only module that prints to stdout |
 | `setup.py` | setup, doctor, shell/completion install |
 
-Everything is unprivileged. **bot_box never invokes `sudo` and never asks for it.**
+Everything is unprivileged. **agent_box never invokes `sudo` and never asks for it.**
 
 ## Invariants
 
@@ -57,8 +57,8 @@ you touch this list.
 *annotates* what exists. A row with no directory is stale; a directory with no row is a
 real box. There is no database — don't add one.
 
-**stdout carries one machine value; everything a human reads goes to stderr.** `bb`
-runs `bot_box new --print-name`, `bot_box path` and `bot_box cd` inside `$(...)`.
+**stdout carries one machine value; everything a human reads goes to stderr.** `ab`
+runs `agent_box new --print-name`, `agent_box path` and `agent_box cd` inside `$(...)`.
 Anything on stdout becomes the value the shell acts on. `ui.*` writes to stderr, and
 every `questionary` prompt passes an explicit stderr output — a picker once became a
 box name this way.
@@ -85,18 +85,18 @@ box name this way.
   enumerated individually.
 - `Write(path)` rules are silently ignored. Use `Edit(path)`.
 - Deny rules are defeated by a runtime-constructed Bash path. bwrap is the real boundary.
-- Every path passed to `claude` must survive the namespace: `--tmpfs $BB_ROOT` hides
+- Every path passed to `claude` must survive the namespace: `--tmpfs $AB_ROOT` hides
   anything under `state/`, so per-box files are bound onto the tmpfs as dotfiles.
 - The project slug is lossy (`/` and `_` both become `-`), so name uniqueness is checked
   on the **slug**, not the literal name.
-- Shared memory lives under `~/.claude`, not `$BB_ROOT` — the tmpfs would hide it.
+- Shared memory lives under `~/.claude`, not `$AB_ROOT` — the tmpfs would hide it.
 - Sessions launch with `--dangerously-skip-permissions` (bypass *on*), not
   `--allow-dangerously-skip-permissions` (bypass merely *available*). It lives in the
   argv because `execvpe` runs the binary and never sees a `claude` shell alias. Deny
   rules still apply under bypass, so the policy layer survives it.
 
 **zsh expands aliases when a function is parsed**, so the rc block evals `shell-init`
-with `no_aliases` set, and the function prefixes `builtin cd` / `command bot_box`. A
+with `no_aliases` set, and the function prefixes `builtin cd` / `command agent_box`. A
 user's `alias cd=...` silently ate the path before this.
 
 **git:** `rev-parse HEAD` fails on a branch with no commits, so it cannot be used to
@@ -121,14 +121,14 @@ python docs/build.py        # regenerate docs/design.html from DESIGN.md
 time, for installed copies with no `.git` above them. Never commit that file, and never
 hardcode a version — bump `BASE_VERSION` in `__init__.py` only.
 
-Upgrading a non-editable copy is `pipx upgrade bot-box` — *not* `pipx install --force`
+Upgrading a non-editable copy is `pipx upgrade agent-box` — *not* `pipx install --force`
 (fails under pipx's uv backend, which refuses to reuse a venv it did not create) and
 *not* `pipx reinstall`, which **deletes the venv the running process lives in**: every
 lazy import made during the rebuild then raises, which is how the update spinner's
 refresh thread died mid-download. `upgrade` installs over the venv instead. It refetches
 a git URL even when the new commit's hash sorts lower than the old one — measured.
 
-**Tests use real btrfs**, under `/mnt/storage` by default (`BOT_BOX_TEST_BASE` to
+**Tests use real btrfs**, under `/mnt/storage` by default (`AGENT_BOX_TEST_BASE` to
 override). Mocking the filesystem would test nothing worth testing here — the
 interesting behaviour *is* the filesystem behaviour. Teardown clears `ro` before
 `rmtree`, or archived boxes survive it.
@@ -142,7 +142,7 @@ never the HTML. Hand-mirroring the two drifted twice before the generator existe
 
 - Comments explain *why*, especially where a guard exists because the obvious approach
   fails silently. Don't restate what the line does.
-- Errors are `BotBoxError` with an optional `hint`; the CLI prints them as one clean
+- Errors are `AgentBoxError` with an optional `hint`; the CLI prints them as one clean
   line, never a traceback.
 - Prefer deleting a feature over adding a flag to it. The design has repeatedly gotten
   smaller — no database, no names table, no index files, no `attach`, no loop device.

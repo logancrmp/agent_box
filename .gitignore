@@ -6,6 +6,6 @@ build/
 *.egg-info/
 
 # Personal editor script, if you keep a copy in the tree rather than in
-# ~/.config/bot_box/editor. Which editor you use is not the repo's business.
+# ~/.config/agent_box/editor. Which editor you use is not the repo's business.
 /editor
-src/bot_box/_build_info.py
+src/agent_box/_build_info.py

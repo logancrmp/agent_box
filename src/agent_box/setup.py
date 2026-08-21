@@ -1,6 +1,6 @@
 """setup, doctor and update.
 
-bot_box never invokes sudo and never asks for it (§3.0). Anything that would need
+agent_box never invokes sudo and never asks for it (§3.0). Anything that would need
 privilege is either designed around or mentioned once, as information.
 """
 from __future__ import annotations
@@ -12,11 +12,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from bot_box import btrfs, config, registry, sandbox
-from bot_box.errors import BotBoxError
+from agent_box import btrfs, config, registry, sandbox
+from agent_box.errors import AgentBoxError
 
-ZSHRC_BEGIN = "# >>> bot_box >>>"
-ZSHRC_END = "# <<< bot_box <<<"
+ZSHRC_BEGIN = "# >>> agent_box >>>"
+ZSHRC_END = "# <<< agent_box <<<"
 
 SHELL_DIR = Path(__file__).parent / "shell"
 
@@ -38,16 +38,16 @@ def candidate_roots() -> list[Path]:
     seen: list[Path] = []
     for base in (Path("/mnt/storage"), Path.home(), Path("/var/lib")):
         if base.is_dir() and btrfs.is_btrfs(base) and os.access(base, os.W_OK):
-            seen.append(base / "bot_box")
+            seen.append(base / "agent_box")
     return seen
 
 
 def create_store(path: Path) -> None:
     if path.exists():
-        raise BotBoxError(f"{path} already exists")
+        raise AgentBoxError(f"{path} already exists")
     if not btrfs.is_btrfs(path.parent):
-        raise BotBoxError(f"{path.parent} is not btrfs",
-                          hint="bot_box needs btrfs for snapshots")
+        raise AgentBoxError(f"{path.parent} is not btrfs",
+                          hint="agent_box needs btrfs for snapshots")
     btrfs.create_subvolume(path)
     # The parent may be world-writable; the store holds working copies of everything
     # the user is developing and should not inherit that.
@@ -62,13 +62,13 @@ def create_store(path: Path) -> None:
         overlay.write_text(OVERLAY_TEMPLATE)
 
 
-OVERLAY_TEMPLATE = """# bot_box
+OVERLAY_TEMPLATE = """# agent_box
 
-You are working inside a bot_box *box*: a disposable btrfs snapshot of a curated
+You are working inside a agent_box *box*: a disposable btrfs snapshot of a curated
 `golden` directory tree.
 
 - Your working directory is the whole of your world. Other boxes, the goldens, and
-  bot_box's own state are not present in your filesystem namespace.
+  agent_box's own state are not present in your filesystem namespace.
 - Do not try to reach outside it. There is nothing there to find, and the attempt
   only costs you a turn.
 - The box is disposable; anything worth keeping belongs in a commit, a push, or in
@@ -77,9 +77,9 @@ You are working inside a bot_box *box*: a disposable btrfs snapshot of a curated
 
 
 EDITOR_TEMPLATE = """#!/bin/sh
-# bot_box editor script — yours to change, never committed.
+# agent_box editor script — yours to change, never committed.
 #
-# `bb edit <box>` runs this with the box's directory as $1. Swap the command below
+# `ab edit <box>` runs this with the box's directory as $1. Swap the command below
 # for whatever you use; anything that takes a directory works.
 #
 #   code -n "$1"          # VS Code, new window
@@ -102,7 +102,7 @@ def ensure_editor_script() -> tuple[Path, bool]:
 
 
 def shell_hook(shell: str = "zsh") -> str:
-    """Everything the rc file needs: the `bb` function and its completion.
+    """Everything the rc file needs: the `ab` function and its completion.
 
     The completion is emitted inline rather than installed as a file in
     site-functions. That directory is not on the default `fpath` on every system —
@@ -111,29 +111,29 @@ def shell_hook(shell: str = "zsh") -> str:
     found". Inlining removes the fpath question, and with it the possibility of a
     stale copy disagreeing with the installed version.
     """
-    source = SHELL_DIR / f"bb.{shell}"
+    source = SHELL_DIR / f"ab.{shell}"
     if not source.exists():
-        raise BotBoxError(f"no shell integration for {shell!r}")
-    completion = (SHELL_DIR / "_bot_box").read_text()
+        raise AgentBoxError(f"no shell integration for {shell!r}")
+    completion = (SHELL_DIR / "_agent_box").read_text()
     return f"{source.read_text()}\n{completion}\n{COMPDEF_SNIPPET}"
 
 
 #: Registering a completion name that does not resolve is worse than having no
-#: completion: zsh answers every Tab with "command not found: _bot_box" and the user
+#: completion: zsh answers every Tab with "command not found: _agent_box" and the user
 #: has no idea why. So only register what is actually defined, and if the rc file
 #: runs this before compinit, wait for the first prompt rather than giving up.
 COMPDEF_SNIPPET = """
-if (( $+functions[_bot_box] )); then
+if (( $+functions[_agent_box] )); then
   if (( $+functions[compdef] )); then
-    compdef _bot_box bb bot_box
+    compdef _agent_box ab agent_box
   else
-    _bot_box_register() {
+    _agent_box_register() {
       (( $+functions[compdef] )) || return
-      compdef _bot_box bb bot_box
-      add-zsh-hook -d precmd _bot_box_register
-      unfunction _bot_box_register
+      compdef _agent_box ab agent_box
+      add-zsh-hook -d precmd _agent_box_register
+      unfunction _agent_box_register
     }
-    autoload -Uz add-zsh-hook && add-zsh-hook precmd _bot_box_register
+    autoload -Uz add-zsh-hook && add-zsh-hook precmd _agent_box_register
   fi
 fi
 """
@@ -142,10 +142,10 @@ fi
 def completion_file(shell: str = "zsh") -> str:
     """The completion as a standalone autoloadable file, for anyone who wants one."""
     if shell != "zsh":
-        raise BotBoxError(f"no completions for {shell!r}")
-    return ("#compdef bot_box bb\n"
-            + (SHELL_DIR / "_bot_box").read_text()
-            + '\n_bot_box "$@"\n')
+        raise AgentBoxError(f"no completions for {shell!r}")
+    return ("#compdef agent_box ab\n"
+            + (SHELL_DIR / "_agent_box").read_text()
+            + '\n_agent_box "$@"\n')
 
 
 def install_zshrc(rc: Path | None = None) -> tuple[bool, str]:
@@ -155,7 +155,7 @@ def install_zshrc(rc: Path | None = None) -> tuple[bool, str]:
     # user's `alias cd=...` would otherwise be compiled into the function body.
     block = (
         f"{ZSHRC_BEGIN}\n"
-        '() { emulate -L zsh -o no_aliases; eval "$(bot_box shell-init zsh)" }\n'
+        '() { emulate -L zsh -o no_aliases; eval "$(agent_box shell-init zsh)" }\n'
         f"{ZSHRC_END}\n"
     )
     existing = rc.read_text() if rc.exists() else ""
@@ -174,11 +174,11 @@ def install_zshrc(rc: Path | None = None) -> tuple[bool, str]:
 def legacy_completion_file() -> Path:
     """Where older versions copied the completion. Removed on sight (see shell_hook)."""
     base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-    return base / "zsh/site-functions/_bot_box"
+    return base / "zsh/site-functions/_agent_box"
 
 
 def claude_md_on_path(root: Path) -> list[Path]:
-    """Every CLAUDE.md between / and $BB_ROOT — each one reaches into every box."""
+    """Every CLAUDE.md between / and $AB_ROOT — each one reaches into every box."""
     found = []
     current = root
     while True:
@@ -195,7 +195,7 @@ def claude_md_on_path(root: Path) -> list[Path]:
 
 
 def run_checks() -> list[Check]:
-    from bot_box import version_line
+    from agent_box import version_line
 
     checks: list[Check] = [Check("version", True, version_line())]
     checks.append(Check("btrfs-progs", btrfs.have_btrfs(),
@@ -209,7 +209,7 @@ def run_checks() -> list[Check]:
     checks.append(Check("claude", bool(claude), claude or "not on $PATH", fatal=True))
 
     if not config.is_configured():
-        checks.append(Check("store", False, "not configured — run `bb setup`", fatal=True))
+        checks.append(Check("store", False, "not configured — run `ab setup`", fatal=True))
         return checks
 
     root = config.root(required=False)
@@ -248,7 +248,7 @@ def run_checks() -> list[Check]:
     checks.append(Check(
         "editor script",
         True,
-        str(editor) if editor.exists() else "not created yet — `bb edit` writes one",
+        str(editor) if editor.exists() else "not created yet — `ab edit` writes one",
     ))
 
     stale = legacy_completion_file()
@@ -256,7 +256,7 @@ def run_checks() -> list[Check]:
         "completions",
         not stale.exists(),
         "inlined by the shell hook" if not stale.exists()
-        else f"a stale copy at {stale} may shadow it — `bb doctor --fix` removes it",
+        else f"a stale copy at {stale} may shadow it — `ab doctor --fix` removes it",
     ))
     return checks
 
@@ -290,7 +290,7 @@ def fix() -> list[str]:
     """Repair everything reconcile() can repair, without deleting real data."""
     import time
 
-    from bot_box import memory, meta
+    from agent_box import memory, meta
 
     actions: list[str] = []
     stale, unannotated = reconcile()
@@ -313,7 +313,7 @@ def fix() -> list[str]:
 
     for golden in registry.goldens():
         memory.ensure_golden_store(golden.name)
-    from bot_box import boxes as boxes_mod
+    from agent_box import boxes as boxes_mod
 
     for box in boxes_mod.all_boxes(states=("open",)):
         if box.golden:
@@ -337,7 +337,7 @@ def upgrade() -> tuple[bool, str]:
 
     * `reinstall` **deletes the venv while this process is running out of it**. That
       is survivable for code already imported, but not for anything imported later:
-      rich loads its unicode tables on the first render, so `bb update`'s spinner
+      rich loads its unicode tables on the first render, so `ab update`'s spinner
       died on its opening tick with ModuleNotFoundError and left one frozen frame up
       for the whole download. Every lazy import in the process is a landmine for as
       long as the rebuild takes.
@@ -357,7 +357,7 @@ def upgrade() -> tuple[bool, str]:
     """
     if not shutil.which("pipx"):
         return False, "pipx not found — reinstall however you installed it"
-    proc = subprocess.run(["pipx", "upgrade", "bot-box"], capture_output=True, text=True)
+    proc = subprocess.run(["pipx", "upgrade", "agent-box"], capture_output=True, text=True)
     output = (proc.stdout + proc.stderr).strip()
     if proc.returncode != 0:
         tail = output.splitlines()[-1] if output else "upgrade failed"
@@ -372,7 +372,7 @@ def installed_version() -> tuple[str, str]:
     this process still holds the old module in memory — the point is to report what
     is on disk now, not what we started as.
     """
-    exe = shutil.which("bot_box")
+    exe = shutil.which("agent_box")
     text = ""
     if exe:
         try:
@@ -384,7 +384,7 @@ def installed_version() -> tuple[str, str]:
             text = proc.stdout.strip()
             text = text.split("version ", 1)[1] if "version " in text else text
     if not text:
-        from bot_box import version_line
+        from agent_box import version_line
 
         text = version_line()
     version, _, date = text.partition(" (")
