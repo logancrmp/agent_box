@@ -26,17 +26,15 @@ def test_deny_policy_uses_edit_not_write(golden):
     assert not any(r.startswith("Write(") for r in rules)
 
 
-def test_policy_regenerated_when_the_set_of_boxes_changes(golden):
-    """Settings bind at launch, so every box's file must be correct for its next one."""
+def test_written_policy_holds_only_command_denies(golden):
+    """Path rules are not written: bwrap already hides those paths, and a Read()
+    deny makes Claude Code prompt on every `cd && grep` under bypass mode."""
     import json
     boxes.create("first", "src")
     boxes.create("second", "src")
     policy = json.loads((config.box_state_dir("first") / "settings.json").read_text())
-    assert any("box_second" in r for r in policy["permissions"]["deny"])
-
-    boxes.delete("second")
-    policy = json.loads((config.box_state_dir("first") / "settings.json").read_text())
-    assert not any("box_second" in r for r in policy["permissions"]["deny"])
+    assert policy["permissions"]["deny"] == sandbox.DENY_COMMANDS
+    assert not any(r.startswith(("Read(", "Edit(")) for r in policy["permissions"]["deny"])
 
 
 def test_every_path_given_to_claude_survives_the_tmpfs(golden):
