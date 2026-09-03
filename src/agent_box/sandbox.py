@@ -95,7 +95,13 @@ def deny_rules_for(box_name: str) -> list[str]:
 
 
 def settings_for(box_name: str) -> dict:
-    return {"permissions": {"deny": deny_rules_for(box_name)}}
+    """Only the command denies.
+
+    The path rules from deny_rules_for() are not emitted: bwrap already makes every
+    path they name absent, and a Read() deny rule makes Claude Code prompt on any
+    `cd && grep` under bypass mode, which defeated the point of bypass.
+    """
+    return {"permissions": {"deny": list(DENY_COMMANDS)}}
 
 
 def write_settings(box_name: str) -> Path:
